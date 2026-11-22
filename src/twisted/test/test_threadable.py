@@ -73,6 +73,30 @@ class SynchronizationTests(SynchronousTestCase):
         )
 
     @skipIf(threadingSkip, "Platform does not support threads")
+    def test_getThreadID(self):
+        """
+        L{threadable.getThreadID} returns the same identifier when called
+        repeatedly in the same thread and a different identifier in another
+        thread.
+        """
+        mainThreadID = threadable.getThreadID()
+        self.assertEqual(mainThreadID, threadable.getThreadID())
+
+        otherThreadIDs = []
+
+        def recordThreadID():
+            otherThreadIDs.append(threadable.getThreadID())
+            otherThreadIDs.append(threadable.getThreadID())
+
+        t = threading.Thread(target=recordThreadID)
+        t.start()
+        t.join()
+
+        self.assertEqual(len(otherThreadIDs), 2)
+        self.assertEqual(otherThreadIDs[0], otherThreadIDs[1])
+        self.assertNotEqual(mainThreadID, otherThreadIDs[0])
+
+    @skipIf(threadingSkip, "Platform does not support threads")
     def testThreadedSynchronization(self):
         o = TestObject()
 
