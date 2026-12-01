@@ -25,11 +25,13 @@ from twisted.internet.interfaces import (
     IOpenSSLClientConnectionCreator,
     IProducer,
     IPushProducer,
+    IStreamClientEndpoint,
     ITransport,
 )
 from twisted.web.http_headers import Headers
 
 if TYPE_CHECKING:
+    from twisted.web.client import URI
     from twisted.web.template import Flattenable, Tag
 
 
@@ -953,7 +955,7 @@ class IAgentEndpointFactory(Interface):
     @since: 15.0
     """
 
-    def endpointForURI(uri):
+    def endpointForURI(uri: URI) -> IStreamClientEndpoint:
         """
         Construct and return an L{IStreamClientEndpoint} for the outgoing
         request's connection.
