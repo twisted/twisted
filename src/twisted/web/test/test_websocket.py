@@ -358,12 +358,33 @@ class WebSocketTests(SynchronousTestCase):
         req.write(b"world")
         pump.flush()
         self.assertEqual(p.data, b"helloworld")
+
         req.finish()
         self.assertIs(p.closedReason, None)
         pump.flush()
         # expressed this way because assertIs isn't a guard for mypy
         assert p.closedReason is not None, "should be closed now"
         self.assertEqual(p.closedReason.type, ConnectionDone)
+
+    def test_connectionLostDuringHandshake(self) -> None:
+        """
+        When the connection is lost before the server sends a response, the
+        Deferred returned from L{WebSocketClientEndpoint.connect} fails with
+        the connection error instead of hanging.
+        """
+        fixture = WebSocketFixture.new(MyClientFactory())
+        connected = Deferred.fromCoroutine(fixture.connect("http://localhost/slow"))
+        pump = fixture.complete(greet=True)
+        self.assertNoResult(connected)
+
+        channel = fixture.slowResource.request.channel
+        assert channel is not None
+        transport = channel.transport
+        assert transport is not None
+        transport.loseConnection()
+        pump.flush()
+
+        self.failureResultOf(connected, ConnectionDone)
 
 
 class Receiver:

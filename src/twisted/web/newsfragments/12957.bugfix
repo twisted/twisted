@@ -1,0 +1,1 @@
+twisted.web.websocket.WebSocketClientEndpoint.connect() now fails with the connection error instead of never returning when the connection is lost before the server responds.

@@ -298,6 +298,7 @@ class WebSocketClientEndpoint:
                     WSConnection(ConnectionType.CLIENT),
                     clientBootstrap,
                     protocolFactory.buildProtocol(self.url),
+                    _isClient=True,
                 )
             )
         )
@@ -334,6 +335,7 @@ class _WebSocketWireProtocol(Generic[_WSP]):
     _wsconn: WSConnection | Connection
     _bootstrap: _Bootstrap
     _wsp: _WSP
+    _isClient: bool = False
 
     factory: ProtocolFactory[_WebSocketWireProtocol[_WSP]] = field(init=False)
 
@@ -348,7 +350,8 @@ class _WebSocketWireProtocol(Generic[_WSP]):
 
     def makeConnection(self, transport: ITransport) -> None:
         self.transport = transport
-        self._done = Deferred()
+        if self._isClient:
+            self._done = Deferred()
         self.connectionMade()
 
     def connectionMade(self) -> None:
@@ -366,6 +369,10 @@ class _WebSocketWireProtocol(Generic[_WSP]):
         if self._rejectResponse is not None:
             self._rejectResponse._bodyDataFinished(reason)
             self._rejectResponse = None
+        done = getattr(self, "_done", None)
+        if done is not None:
+            del self._done
+            done.errback(reason)
 
     # Implementation of WebSocketTransport
     def sendTextMessage(self, text: str) -> None:
@@ -404,9 +411,10 @@ class _WebSocketWireProtocol(Generic[_WSP]):
 
     def _rejectConnection(self) -> None:
         assert self._rejectResponse is not None
-        done = self._done
-        del self._done
-        done.errback(ConnectionRejected(self._rejectResponse))
+        done = getattr(self, "_done", None)
+        if done is not None:
+            del self._done
+            done.errback(ConnectionRejected(self._rejectResponse))
 
 
 AnyWSWP = _WebSocketWireProtocol[WebSocketProtocol]
