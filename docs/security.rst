@@ -19,6 +19,9 @@ Include your GitHub username so that we add you as a collaborator on the advisor
 See `GHSA-c2jg-hw38-jrqq <https://github.com/twisted/twisted/security/advisories/GHSA-c2jg-hw38-jrqq>`_ for an example.
 We'll get back to you as soon as we can.
 
+We do not use CVSS scores to assess the severity of security reports, and CVSS scores included in a report will be ignored.
+Severity is assessed subjectively by the Twisted maintainers based on the impact of the issue.
+
 Twisted is an all volunteer project and there may be some delay before we can respond.
 
 Feel free to follow up if you think an unreasonable amount of time has elapsed without a response!
