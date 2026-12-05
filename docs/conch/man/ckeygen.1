@@ -16,7 +16,9 @@ Number of bits in the key to create (default: 1024)
 Filename of the key file.
 .TP
 \fB-t\fR, \fB--type\fR <type>
-Type of key (rsa or dsa).
+Type of key (rsa, dsa, ecdsa, ed25519, or mldsa44-ed25519).
+The composite mldsa44-ed25519 type requires cryptography 47 or later
+with a backend that supports both ML-DSA-44 and Ed25519.
 .TP
 \fB-C\fR, \fB--comment\fR <comment>
 Provide a new comment.
