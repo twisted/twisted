@@ -17,6 +17,7 @@ from hashlib import md5, sha1, sha256, sha384, sha512
 from twisted import __version__ as twisted_version
 from twisted.conch.error import ConchError
 from twisted.conch.ssh import _kex, address, service
+from twisted.conch.test.keydata import requiresMLDSA
 from twisted.internet import defer
 from twisted.protocols import loopback
 from twisted.python import randbytes
@@ -2339,6 +2340,7 @@ class ClientSSHTransportBaseCase(ServerAndClientSSHTransportBaseCase):
     def setUp(self):
         TransportTestCase.setUp(self)
         self.blob = keys.Key.fromString(keydata.publicRSA_openssh).blob()
+        self.proto.supportedPublicKeys = [b"ssh-rsa"]
         self.privObj = keys.Key.fromString(keydata.privateRSA_openssh)
         self.calledVerifyHostKey = False
         self.proto.verifyHostKey = self.verifyHostKey
@@ -2382,6 +2384,17 @@ class ClientSSHTransportTests(ClientSSHTransportBaseCase, TransportTestCase):
         self.assertEqual(ne.inCipType, b"aes256-ctr")
         self.assertEqual(ne.outMACType, b"hmac-sha1")
         self.assertEqual(ne.inMACType, b"hmac-sha1")
+
+    def test_compositeRequiresCompositeHostKey(self) -> None:
+        """
+        A classical key is not offered to the host trust callback when
+        the negotiated algorithm requires a composite key.
+        """
+        self.proto.keyAlg = b"ssh-mldsa44-ed25519"
+        self.failureResultOf(
+            self.proto._verifyServerHostKey(self.blob), keys.BadKeyError
+        )
+        self.assertFalse(self.calledVerifyHostKey)
 
     def test_notImplementedClientMethods(self):
         """
@@ -3224,6 +3237,36 @@ class TransportLoopbackTests(TestCase):
         d = loopback.loopbackAsync(server, client)
         d.addCallback(check, server, client)
         return d
+
+    def test_compositeHostKeyAvailability(self) -> None:
+        """
+        The client advertises composite host keys only when the backend supports them.
+        """
+        from twisted.conch.ssh import _mldsa
+
+        self.assertEqual(
+            _mldsa.algorithm in transport.SSHClientTransport.supportedPublicKeys,
+            _mldsa.supported,
+        )
+
+    @requiresMLDSA
+    def test_compositeHostKey(self):
+        """
+        A client with default settings can connect to a server whose only
+        host key is a composite key.
+        """
+        from twisted.conch.ssh import _mldsa
+
+        key = keys.Key(_mldsa.PrivateKey.generate())
+
+        def configure(proto):
+            if not proto.isClient:
+                proto.factory.privateKeys = {key.sshType(): key}
+                proto.factory.publicKeys = {key.sshType(): key.public()}
+                proto.supportedPublicKeys = key.supportedSignatureAlgorithms()
+            return proto
+
+        return self._runClientServer(configure)
 
     def test_ciphers(self):
         """
