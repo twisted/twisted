@@ -13,8 +13,8 @@ Maintainer: Paul Swartz
 import struct
 
 from twisted.conch.error import ConchError, MissingKeyStoreError
-from twisted.conch.ssh import keys
-from twisted.conch.ssh.common import NS, getMP, getNS
+from twisted.conch.ssh import _mldsa, keys
+from twisted.conch.ssh.common import NS, getNS
 from twisted.internet import defer, protocol
 
 
@@ -198,15 +198,15 @@ class SSHAgentServer(protocol.Protocol):
         # need to pre-read the key data so we can get past it to the comment string
         keyType, rest = getNS(data)
         if keyType == b"ssh-rsa":
-            nmp = 6
+            fields = 6
         elif keyType == b"ssh-dss":
-            nmp = 5
+            fields = 5
+        elif keyType == _mldsa.algorithm:
+            fields = 2
         else:
             raise keys.BadKeyError("unknown blob type: %s" % keyType)
 
-        rest = getMP(rest, nmp)[
-            -1
-        ]  # ignore the key data for now, we just want the comment
+        rest = getNS(rest, fields)[-1]
         comment, rest = getNS(rest)  # the comment, tacked onto the end of the key blob
 
         k = keys.Key.fromString(data, type="private_blob")  # not wrapped in NS here

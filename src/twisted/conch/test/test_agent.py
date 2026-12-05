@@ -173,6 +173,30 @@ class AgentKeyAdditionTests(AgentTestBase):
     Test adding different flavors of keys to an agent.
     """
 
+    def test_unknownIdentityType(self):
+        """An unrecognized key type is rejected without storing an identity."""
+        from twisted.conch.ssh.common import NS
+
+        with self.assertRaisesRegex(keys.BadKeyError, "unknown blob type"):
+            self.server.agentc_ADD_IDENTITY(NS(b"unknown"))
+        self.assertEqual(self.server.factory.keys, {})
+
+    @keydata.requiresMLDSA
+    def test_compositeIdentity(self):
+        """
+        The agent keeps the comment and signs with the composite private key.
+        """
+        from twisted.conch.ssh import _mldsa
+
+        key = keys.Key(_mldsa.PrivateKey.generate())
+        added = self.client.addIdentity(key.privateBlob(), comment=b"test key")
+        self.pump.flush()
+        self.successResultOf(added)
+        self.assertEqual(self.server.factory.keys[key.blob()], (key, b"test key"))
+        signed = self.client.signData(key.blob(), b"message")
+        self.pump.flush()
+        self.assertTrue(key.public().verify(self.successResultOf(signed), b"message"))
+
     def test_addRSAIdentityNoComment(self):
         """
         L{SSHAgentClient.addIdentity} adds the private key it is called
