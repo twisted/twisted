@@ -3,7 +3,7 @@
 # See LICENSE for details.
 
 """
-Handling of RSA, DSA, ECDSA, and Ed25519 keys.
+Handling of RSA, DSA, ECDSA, Ed25519, and ML-DSA-44/Ed25519 keys.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives.serialization import (
     load_ssh_public_key,
 )
 
-from twisted.conch.ssh import common, sexpy
+from twisted.conch.ssh import _mldsa, common, sexpy
 from twisted.conch.ssh.common import int_to_bytes
 from twisted.python import randbytes
 from twisted.python.compat import iterbytes, nativeString
@@ -53,6 +53,16 @@ _secToNist = {
 
 Ed25519PublicKey = ed25519.Ed25519PublicKey
 Ed25519PrivateKey = ed25519.Ed25519PrivateKey
+
+
+def _readSSHString(data: bytes) -> tuple[bytes, bytes]:
+    """
+    Read one SSH string and return the remaining bytes. Reject truncated input.
+    """
+    end = 4 + int.from_bytes(data[:4], "big")
+    if len(data) < end:
+        raise ValueError("truncated SSH string")
+    return data[4:end], data[end:]
 
 
 class BadKeyError(Exception):
@@ -236,6 +246,11 @@ class Key:
             string 'ssh-ed25519'
             string a
 
+        The format of an ML-DSA-44/Ed25519 public key blob is::
+
+            string 'ssh-mldsa44-ed25519'
+            string mldsa_public || ed25519_public
+
         The format of a sk-ecdsa-sha2-nistp256@openssh.com public key is::
 
             string		"sk-ecdsa-sha2-nistp256@openssh.com"
@@ -296,6 +311,9 @@ class Key:
 
             return keyObject
 
+        if keyType == _mldsa.algorithm:
+            return cls._fromMLDSABlob(rest, private=False)
+
         if keyType in [b"ssh-ed25519"]:
             a, rest = common.getNS(rest)
             keyObject = cls._fromEd25519Components(a)
@@ -340,6 +358,11 @@ class Key:
             string a
             string k || a
 
+        ML-DSA-44/Ed25519 keys::
+
+            string 'ssh-mldsa44-ed25519'
+            string mldsa_public || ed25519_public
+            string mldsa_seed || ed25519_seed
 
         @type blob: L{bytes}
         @param blob: The key data.
@@ -370,6 +393,8 @@ class Key:
             return cls._fromECEncodedPoint(
                 encodedPoint=q, curve=keyType, privateValue=privateValue
             )
+        elif keyType == _mldsa.algorithm:
+            return cls._fromMLDSABlob(rest, private=True)
         elif keyType == b"ssh-ed25519":
             # OpenSSH's format repeats the public key bytes for some reason.
             # We're only interested in the private key here anyway.
@@ -378,6 +403,29 @@ class Key:
             return cls._fromEd25519Components(a, k=k)
         else:
             raise BadKeyError(f"unknown blob type: {keyType}")
+
+    @classmethod
+    def _fromMLDSABlob(cls, data: bytes, private: bool) -> Self:
+        """
+        Parse the composite key fields after the type name. For a private key,
+        check that the seeds produce the supplied public key.
+        """
+        if not _mldsa.supported:
+            raise BadKeyError("ML-DSA-44/Ed25519 is not supported by this backend")
+
+        try:
+            public, rest = _readSSHString(data)
+            if private:
+                privateData, _ = _readSSHString(rest)
+                key = _mldsa.PrivateKey.fromBytes(privateData)
+                if key.public_key().publicBytes() != public:
+                    raise BadKeyError("composite public key does not match its seeds")
+                return cls(key)
+            if rest:
+                raise BadKeyError("trailing data after composite public key")
+            return cls(_mldsa.PublicKey.fromBytes(public))
+        except ValueError as e:
+            raise BadKeyError("invalid composite key field") from e
 
     @classmethod
     def _fromString_PUBLIC_OPENSSH(cls, data):
@@ -391,13 +439,19 @@ class Key:
 
         @return: A new key.
         @rtype: L{twisted.conch.ssh.keys.Key}
-        @raises BadKeyError: if the blob type is unknown.
+        @raises BadKeyError: if the key type or blob is missing, or the blob
+            type is unknown.
         """
-        # ECDSA keys don't need base64 decoding which is required
-        # for RSA or DSA key.
+        parts = data.split(None, 2)
+        if len(parts) < 2:
+            raise BadKeyError("expected a public key type and base64-encoded blob")
         if data.startswith(b"ecdsa-sha2"):
+            # cryptography decodes the base64 field from the full OpenSSH line.
             return cls(load_ssh_public_key(data))
-        blob = decodebytes(data.split()[1])
+        name, encoded = parts[:2]
+        blob = decodebytes(encoded)
+        if not _mldsa.matchesKeyType(name, blob):
+            raise BadKeyError("composite key type does not match public key blob")
         return cls._fromString_BLOB(blob)
 
     @classmethod
@@ -729,6 +783,10 @@ class Key:
         if data.startswith(b"("):
             return "private_lsh"
 
+        if data.startswith(common.NS(_mldsa.algorithm)):
+            # Composite keys have no agent v3 format, so no field count is needed.
+            return "blob"
+
         if (
             data.startswith(b"\x00\x00\x00\x07ssh-")
             or data.startswith(b"\x00\x00\x00\x13ecdsa-")
@@ -925,6 +983,9 @@ class Key:
         """
         Return a pretty representation of this object.
         """
+        if self.type() == "MLDSA44-Ed25519":
+            kind = "Public" if self.isPublic() else "Private"
+            return f"<MLDSA44-Ed25519 {kind} Key ({self.size()} bits)>"
         if self.type() == "EC":
             data = self.data()
             name = data["curve"].decode("utf-8")
@@ -978,6 +1039,7 @@ class Key:
                 dsa.DSAPublicKey,
                 ec.EllipticCurvePublicKey,
                 ed25519.Ed25519PublicKey,
+                _mldsa.PublicKey,
             ),
         )
 
@@ -1035,10 +1097,10 @@ class Key:
         else:
             raise BadFingerPrintFormat(f"Unsupported fingerprint format: {format}")
 
-    def type(self) -> Literal["RSA", "DSA", "EC", "Ed25519"]:
+    def type(self) -> Literal["RSA", "DSA", "EC", "Ed25519", "MLDSA44-Ed25519"]:
         """
         Return the type of the object we wrap.  Currently this can only be
-        'RSA', 'DSA', 'EC', or 'Ed25519'.
+        'RSA', 'DSA', 'EC', 'Ed25519', or 'MLDSA44-Ed25519'.
 
         @rtype: L{str}
         @raises RuntimeError: If the object type is unknown.
@@ -1055,6 +1117,8 @@ class Key:
             self._keyObject, (ed25519.Ed25519PublicKey, ed25519.Ed25519PrivateKey)
         ):
             return "Ed25519"
+        elif isinstance(self._keyObject, (_mldsa.PublicKey, _mldsa.PrivateKey)):
+            return "MLDSA44-Ed25519"
         else:
             raise RuntimeError(f"unknown type of object: {self._keyObject!r}")
 
@@ -1063,8 +1127,8 @@ class Key:
         Get the type of the object we wrap as defined in the SSH protocol,
         defined in RFC 4253, Section 6.6 and RFC 8332, section 4 (this is a
         public key format name, not a public key algorithm name). Currently
-        this can only be b'ssh-rsa', b'ssh-dss', b'ecdsa-sha2-[identifier]'
-        or b'ssh-ed25519'.
+        this can only be b'ssh-rsa', b'ssh-dss', b'ecdsa-sha2-[identifier]',
+        b'ssh-ed25519' or b'ssh-mldsa44-ed25519'.
 
         identifier is the standard NIST curve name
 
@@ -1089,6 +1153,7 @@ class Key:
             "RSA": b"ssh-rsa",
             "DSA": b"ssh-dss",
             "Ed25519": b"ssh-ed25519",
+            "MLDSA44-Ed25519": _mldsa.algorithm,
         }[self.type()]
 
     def supportedSignatureAlgorithms(self):
@@ -1122,7 +1187,7 @@ class Key:
             else:
                 return None
 
-        if self.type() == "Ed25519":
+        if self.type() == "Ed25519" and signatureType != _mldsa.algorithm:
             return hashes.SHA512()
 
         return {
@@ -1145,6 +1210,8 @@ class Key:
             return self._keyObject.curve.key_size
         elif self.type() == "Ed25519":
             return 256
+        elif self.type() == "MLDSA44-Ed25519":
+            return 512
         return self._keyObject.key_size
 
     def data(self) -> dict[str, Any]:
@@ -1202,6 +1269,13 @@ class Key:
                 "privateValue": ec_priv_numbers.private_value,
                 "curve": self.sshType(),
             }
+        elif isinstance(self._keyObject, _mldsa.PublicKey):
+            return {"a": self._keyObject.publicBytes()}
+        elif isinstance(self._keyObject, _mldsa.PrivateKey):
+            return {
+                "a": self._keyObject.public_key().publicBytes(),
+                "k": self._keyObject.privateBytes(),
+            }
         elif isinstance(self._keyObject, ed25519.Ed25519PublicKey):
             return {
                 "a": self._keyObject.public_bytes(
@@ -1257,6 +1331,11 @@ class Key:
             string 'ssh-ed25519'
             string a
 
+        ML-DSA-44/Ed25519 keys::
+
+            string 'ssh-mldsa44-ed25519'
+            string mldsa_public || ed25519_public
+
         sk-ecdsa-sha2-nistp256@openssh.com keys::
 
             string		"sk-ecdsa-sha2-nistp256@openssh.com"
@@ -1276,6 +1355,10 @@ class Key:
         @rtype: L{bytes}
         """
         type = self.type()
+        if type == "MLDSA44-Ed25519":
+            return common.NS(self.sshType()) + common.NS(
+                self.public()._keyObject.publicBytes()
+            )
         data = self.data()
         if type == "RSA":
             return common.NS(b"ssh-rsa") + common.MP(data["e"]) + common.MP(data["n"])
@@ -1357,6 +1440,12 @@ class Key:
             string 'ssh-ed25519'
             string a
             string k || a
+
+        ML-DSA-44/Ed25519 keys::
+
+            string 'ssh-mldsa44-ed25519'
+            string mldsa_public || ed25519_public
+            string mldsa_seed || ed25519_seed
         """
         type = self.type()
         data = self.data()
@@ -1390,6 +1479,10 @@ class Key:
                 + common.NS(data["curve"][-8:])
                 + common.NS(encPub)
                 + common.MP(data["privateValue"])
+            )
+        elif type == "MLDSA44-Ed25519":
+            return (
+                common.NS(self.sshType()) + common.NS(data["a"]) + common.NS(data["k"])
             )
         elif type == "Ed25519":
             return (
@@ -1567,18 +1660,16 @@ class Key:
             encryptor = serialization.NoEncryption()
         else:
             encryptor = serialization.BestAvailableEncryption(passphrase)
-        if self.type() != "Ed25519":
-            return self._keyObject.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.TraditionalOpenSSL,
-                encryptor,
-            )
-        else:
-            # TODO: why not just support serialization here
-            assert self.type() == "Ed25519"
+        # The legacy OpenSSL private-key format has no encoding for these keys.
+        if self.type() in ("Ed25519", "MLDSA44-Ed25519"):
             raise ValueError(
-                "cannot serialize Ed25519 key to OpenSSH PEM format; use v1 " "instead"
+                f"cannot serialize {self.type()} key to OpenSSH PEM format; use v1 instead"
             )
+        return self._keyObject.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            encryptor,
+        )
 
     def _toString_OPENSSH(self, subtype=None, comment=None, passphrase=None):
         """
@@ -1601,8 +1692,10 @@ class Key:
         """
         if self.isPublic():
             return self._toPublicOpenSSH(comment=comment)
-        # No pre-v1 format is defined for Ed25519 keys.
-        elif subtype == "v1" or (subtype is None and self.type() == "Ed25519"):
+        # The pre-v1 OpenSSH private key format cannot store Ed25519 or composite keys.
+        elif subtype == "v1" or (
+            subtype is None and self.type() in ("Ed25519", "MLDSA44-Ed25519")
+        ):
             return self._toPrivateOpenSSH_v1(comment=comment, passphrase=passphrase)
         elif subtype is None or subtype == "PEM":
             return self._toPrivateOpenSSH_PEM(passphrase=passphrase)
@@ -1711,6 +1804,8 @@ class Key:
                 )
             elif self.type() == "DSA":
                 values = (data["p"], data["q"], data["g"], data["y"], data["x"])
+            else:
+                raise BadKeyError(f"no agent v3 format for {self.type()} keys")
             return common.NS(self.sshType()) + b"".join(map(common.MP, values))
 
     def sign(self, data: bytes, signatureType: bytes | None = None) -> bytes:
@@ -1734,6 +1829,9 @@ class Key:
             # should explicitly specify a public key algorithm name.)
             signatureType = self.sshType()
 
+        if keyType == "MLDSA44-Ed25519" and signatureType == self.sshType():
+            return common.NS(signatureType) + common.NS(self._keyObject.sign(data))
+
         hashAlgorithm = self._getHashAlgorithm(signatureType)
         if hashAlgorithm is None:
             raise BadSignatureAlgorithmError(
@@ -1754,7 +1852,7 @@ class Key:
             # Make sure they are padded out to 160 bits (20 bytes each)
             ret = common.NS(int_to_bytes(r, 20) + int_to_bytes(s, 20))
 
-        elif keyType == "EC":  # Pragma: no branch
+        elif keyType == "EC":
             signature = self._keyObject.sign(data, ec.ECDSA(hashAlgorithm))
             (r, s) = decode_dss_signature(signature)
 
@@ -1774,7 +1872,8 @@ class Key:
 
             ret = common.NS(common.NS(rb) + common.NS(sb))
 
-        elif keyType == "Ed25519":
+        else:
+            assert keyType == "Ed25519"
             ret = common.NS(self._keyObject.sign(data))
         return common.NS(signatureType) + ret
 
@@ -1791,6 +1890,19 @@ class Key:
         @rtype: L{bool}
         @return: C{True} if the signature is valid.
         """
+        if self.type() == "MLDSA44-Ed25519":
+            try:
+                signatureType, rest = _readSSHString(signature)
+                raw, trailing = _readSSHString(rest)
+            except ValueError:
+                return False
+            if signatureType != self.sshType() or trailing:
+                return False
+            try:
+                self.public()._keyObject.verify(raw, data)
+            except InvalidSignature:
+                return False
+            return True
         if len(signature) == 40:
             # DSA key with no padding
             signatureType, signature = b"ssh-dss", common.NS(signature)
