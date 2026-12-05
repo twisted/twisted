@@ -20,6 +20,7 @@ from twisted.conch.test.keydata import (
     privateRSA_openssh,
     privateRSA_openssh_encrypted,
     publicRSA_openssh,
+    requiresMLDSA,
 )
 from twisted.python.filepath import FilePath
 from twisted.python.reflect import requireModule
@@ -96,6 +97,28 @@ class KeyGenTests(TestCase):
         else:
             self.assertEqual(privKey.type(), keyType.upper())
         self.assertTrue(pubKey.isPublic())
+
+    def test_compositeKeyAvailability(self) -> None:
+        """
+        ckeygen offers composite keys only when the backend supports them.
+        """
+        from twisted.conch.scripts.ckeygen import supportedKeyTypes
+        from twisted.conch.ssh import _mldsa
+
+        self.assertEqual("mldsa44-ed25519" in supportedKeyTypes, _mldsa.supported)
+
+    @requiresMLDSA
+    def test_compositeKeyGeneration(self) -> None:
+        from twisted.conch.scripts.ckeygen import generateMLDSA44Ed25519key
+
+        filename = self.mktemp()
+        generateMLDSA44Ed25519key(
+            {"filename": filename, "no-passphrase": True, "format": "sha256-base64"}
+        )
+        private = Key.fromFile(filename)
+        self.assertEqual(private.sshType(), b"ssh-mldsa44-ed25519")
+        self.assertFalse(private.isPublic())
+        self.assertEqual(Key.fromFile(filename + ".pub"), private.public())
 
     def test_keygeneration(self) -> None:
         self._testrun("ecdsa", "384")
