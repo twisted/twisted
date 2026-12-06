@@ -773,6 +773,46 @@ class AnotherPOP3Tests(unittest.TestCase):
         """
         return self.run_PASS(b"testuser", b"fooz barz\tcrazy@! \t ")
 
+    def test_USER_and_PASS_after_auth(self):
+        """
+        In the TRANSACTION state (after authentication), both C{USER} and
+        C{PASS} return C{-ERR} while preserving the active session.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"fooz",
+            after_auth_input=[
+                b"STAT",
+                b"USER testuser",
+                b"PASS fooz",
+                b"STAT",
+            ],
+            after_auth_output=[
+                b"+OK 1 44",
+                b"-ERR USER not allowed after authentication",
+                b"-ERR PASS not allowed after authentication",
+                b"+OK 1 44",
+            ],
+        )
+
+    def test_PASS_after_auth(self):
+        """
+        In the TRANSACTION state (after authentication), a standalone C{PASS}
+        returns C{-ERR} while preserving the active session.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"fooz",
+            after_auth_input=[
+                b"PASS fooz",
+                b"STAT",
+            ],
+            after_auth_output=[
+                b"-ERR PASS not allowed after authentication",
+                b"+OK 1 44",
+            ],
+        )
+
     def test_wrong_command(self):
         """
         After logging in, test a dummy command that is not defined.

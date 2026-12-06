@@ -1,0 +1,1 @@
+twisted.mail.pop3.POP3 now rejects USER and PASS commands with an -ERR response after authentication, preserving the active TRANSACTION session in accordance with RFC 1939.
