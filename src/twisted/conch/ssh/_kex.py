@@ -20,12 +20,14 @@ if TYPE_CHECKING:
     from hashlib import _Hash
 
 try:
-    import cryptography.hazmat.primitives.hpke  # noqa: F401
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives.asymmetric import mlkem  # noqa: F401
 except ImportError:
-    # Most probably we have cryptography older than 48.0
+    # cryptography older than 47.0.0
     cryptographyHasMLKEM = False
 else:
-    cryptographyHasMLKEM = True
+    # 47.0.0 added the API (AWS-LC/BoringSSL); 48.0.0 added OpenSSL 3.5+ support.
+    cryptographyHasMLKEM = default_backend().mlkem_supported()
 
 
 class _HashFactory(Protocol):
@@ -88,6 +90,12 @@ class _IPQHybridKexAlgorithm(_IKexAlgorithm):
     c_pk2_length = Attribute(
         "An L{int} giving the PQ component public key length in bytes."
     )
+    s_pk1_length = Attribute(
+        "An L{int} giving the server classical component public key length in bytes."
+    )
+    s_ct2_length = Attribute(
+        "An L{int} giving the server PQ component ciphertext length in bytes."
+    )
 
 
 class _IGroupExchangeKexAlgorithm(_IKexAlgorithm):
@@ -110,6 +118,8 @@ class _MLKEM768X25519SHA256:
     hashProcessor = sha256
     c_pk1_length = 32
     c_pk2_length = 1184
+    s_pk1_length = 32
+    s_ct2_length = 1088
 
 
 @implementer(_IEllipticCurveExchangeKexAlgorithm)
@@ -365,7 +375,7 @@ def getSupportedKeyExchanges() -> list[bytes]:
         elif keyAlgorithm.startswith(b"curve25519-sha256"):
             supported = backend.x25519_supported()
         elif keyAlgorithm == b"mlkem768x25519-sha256":
-            # If we support mklem we most probably also support x25519
+            # If we support mlkem we most probably also support x25519
             # so just keep it simple.
             supported = cryptographyHasMLKEM
         else:

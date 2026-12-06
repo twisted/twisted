@@ -75,7 +75,10 @@ def skipWithoutX25519(f):
 
 if _kex.cryptographyHasMLKEM:
     from cryptography.hazmat.primitives.asymmetric import x25519
-    from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.mlkem import (
+        MLKEM768PrivateKey,
+        MLKEM768PublicKey,
+    )
 
 
 def skipWithoutMLKEM(f: ITestCaseVar) -> ITestCaseVar:
@@ -2944,6 +2947,179 @@ class ClientSSHTransportCurve25519SHA256Tests(
     """
     curve25519-sha256 tests for SSHClientTransport.
     """
+
+
+@skipWithoutMLKEM
+class ClientSSHTransportMLKEM768X25519Tests(
+    ClientSSHTransportBaseCase, MLKEM768X25519SHA256Mixin, TransportTestCase
+):
+    """
+    mlkem768x25519-sha256 tests for SSHClientTransport.
+    """
+
+    def test_supportedKeyExchanges(self) -> None:
+        """
+        SSHClientTransport offers mlkem768x25519-sha256 when cryptography
+        supports ML-KEM.
+        """
+        self.assertIn(
+            self.kexAlgorithm, transport.SSHClientTransport.supportedKeyExchanges
+        )
+
+    def test_KEXINIT(self) -> None:
+        """
+        KEXINIT packet with mlkem768x25519-sha256 results in
+        SSH_MSG_KEX_HYBRID_INIT carrying C_PK2 || C_PK1 (1184 + 32 bytes).
+        """
+        self.proto.supportedKeyExchanges = [self.kexAlgorithm]
+        self.proto.dataReceived(self.transport.value())
+
+        self.assertEqual(
+            self.packets,
+            [(transport.MSG_KEX_DH_GEX_REQUEST_OLD, common.NS(self.proto._cInit))],
+        )
+        self.assertEqual(len(self.proto._cInit), 1184 + 32)
+
+    def _begin_KEX_HYBRID_REPLY(
+        self,
+        *,
+        sReplyOverride: bytes | None = None,
+    ) -> tuple[bytes, bytes, bytes]:
+        """
+        Start a client mlkem768x25519-sha256 exchange and build a server reply.
+        """
+        self.test_KEXINIT()
+
+        privKey = MockFactory().getPrivateKeys()[b"ssh-rsa"]
+        pubKey = MockFactory().getPublicKeys()[b"ssh-rsa"]
+
+        if sReplyOverride is None:
+            c_pk2 = self.proto._cInit[:1184]
+            c_pk1 = self.proto._cInit[1184:]
+
+            s_sk1 = x25519.X25519PrivateKey.generate()
+            k_cl = s_sk1.exchange(x25519.X25519PublicKey.from_public_bytes(c_pk1))
+            s_pk1 = s_sk1.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )
+
+            peerMLKEM = MLKEM768PublicKey.from_public_bytes(c_pk2)
+            k_pq, s_ct2 = peerMLKEM.encapsulate()
+            sReply = s_ct2 + s_pk1
+            sharedSecret = common.NS(
+                MLKEM768X25519SHA256Mixin.hashProcessor(k_pq + k_cl).digest()
+            )
+        else:
+            sReply = sReplyOverride
+            sharedSecret = common.NS(b"\x00" * 32)
+
+        h = MLKEM768X25519SHA256Mixin.hashProcessor()
+        h.update(common.NS(self.proto.ourVersionString))
+        h.update(common.NS(self.proto.otherVersionString))
+        h.update(common.NS(self.proto.ourKexInitPayload))
+        h.update(common.NS(self.proto.otherKexInitPayload))
+        h.update(common.NS(pubKey.blob()))
+        h.update(common.NS(self.proto._cInit))
+        h.update(common.NS(sReply))
+        h.update(sharedSecret)
+        exchangeHash = h.digest()
+        signature = privKey.sign(exchangeHash)
+
+        return (
+            exchangeHash,
+            signature,
+            common.NS(pubKey.blob()) + common.NS(sReply),
+        )
+
+    def test_KEX_HYBRID_REPLY(self) -> defer.Deferred[None]:
+        """
+        SSHClientTransport completes mlkem768x25519-sha256 key exchange on a
+        valid SSH_MSG_KEX_HYBRID_REPLY.
+        """
+        exchangeHash, signature, packetStart = self._begin_KEX_HYBRID_REPLY()
+
+        def _cb(value: None) -> None:
+            self.assertIsNone(value)
+            self.assertTrue(self.calledVerifyHostKey)
+            self.assertEqual(self.proto.sessionID, exchangeHash)
+
+        d: defer.Deferred[None] = self.proto.ssh_KEX_DH_GEX_GROUP(
+            packetStart + common.NS(signature)
+        )
+        d.addCallback(_cb)
+        return d
+
+    def test_disconnectHYBRID_REPLY_badLength(self) -> defer.Deferred[None]:
+        """
+        If S_REPLY has a length other than 1120 bytes (1088 ML-KEM-768
+        ciphertext + 32 X25519 pubkey), the client disconnects with
+        DISCONNECT_KEY_EXCHANGE_FAILED.
+        """
+        _, signature, packetStart = self._begin_KEX_HYBRID_REPLY(
+            sReplyOverride=b"\x00" * 100
+        )
+        d: defer.Deferred[None] = self.proto.ssh_KEX_DH_GEX_GROUP(
+            packetStart + common.NS(signature)
+        )
+        return d.addCallback(
+            lambda _: self.checkDisconnected(
+                transport.DISCONNECT_KEY_EXCHANGE_FAILED,
+                description=b"Invalid S_REPLY length",
+            )
+        )
+
+    def test_disconnectHYBRID_REPLY_invalidX25519Key(self) -> defer.Deferred[None]:
+        """
+        If the S_PK1 portion of S_REPLY is an invalid X25519 public key, the
+        client disconnects with DISCONNECT_KEY_EXCHANGE_FAILED.
+        """
+        _, signature, packetStart = self._begin_KEX_HYBRID_REPLY(
+            sReplyOverride=(b"\x00" * 1088) + (b"\x00" * 32)
+        )
+        d: defer.Deferred[None] = self.proto.ssh_KEX_DH_GEX_GROUP(
+            packetStart + common.NS(signature)
+        )
+        return d.addCallback(
+            lambda _: self.checkDisconnected(
+                transport.DISCONNECT_KEY_EXCHANGE_FAILED,
+                description=b"Invalid peer X25519 public key",
+            )
+        )
+
+    def test_disconnectHYBRID_REPLY_badSignature(self) -> defer.Deferred[None]:
+        """
+        If the server signature on the exchange hash is invalid, the client
+        disconnects with DISCONNECT_KEY_EXCHANGE_FAILED.
+        """
+        _, _, packetStart = self._begin_KEX_HYBRID_REPLY()
+        d: defer.Deferred[None] = self.proto.ssh_KEX_DH_GEX_GROUP(
+            packetStart + common.NS(b"bad signature")
+        )
+        return d.addCallback(
+            lambda _: self.checkDisconnected(
+                transport.DISCONNECT_KEY_EXCHANGE_FAILED,
+                description=b"bad signature",
+            )
+        )
+
+    def test_disconnectHYBRID_REPLY_badHostKey(self) -> defer.Deferred[None]:
+        """
+        If verifyHostKey fails, the client disconnects with
+        DISCONNECT_HOST_KEY_NOT_VERIFIABLE.
+        """
+        self.proto.verifyHostKey = lambda pubKey, fp: defer.fail(
+            RuntimeError("untrusted")
+        )
+        _, signature, packetStart = self._begin_KEX_HYBRID_REPLY()
+        d: defer.Deferred[None] = self.proto.ssh_KEX_DH_GEX_GROUP(
+            packetStart + common.NS(signature)
+        )
+        return d.addCallback(
+            lambda _: self.checkDisconnected(
+                transport.DISCONNECT_HOST_KEY_NOT_VERIFIABLE,
+                description=b"bad host key",
+            )
+        )
 
 
 class GetMACTests(TestCase):
