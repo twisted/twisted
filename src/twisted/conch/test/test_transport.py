@@ -2966,6 +2966,16 @@ class ClientSSHTransportMLKEM768X25519Tests(
             self.kexAlgorithm, transport.SSHClientTransport.supportedKeyExchanges
         )
 
+    def test_mlkemUnsupportedBackend(self) -> None:
+        """
+        L{_kex._isMLKEMSupported} returns C{False} when the cryptography
+        backend reports that ML-KEM is unsupported.
+        """
+        from cryptography.hazmat.backends import default_backend
+
+        self.patch(default_backend(), "mlkem_supported", lambda: False)
+        self.assertFalse(_kex._isMLKEMSupported())
+
     def test_KEXINIT(self) -> None:
         """
         KEXINIT packet with mlkem768x25519-sha256 results in
@@ -2984,11 +2994,23 @@ class ClientSSHTransportMLKEM768X25519Tests(
         self,
         *,
         sReplyOverride: bytes | None = None,
+        serverData: bytes | None = None,
     ) -> tuple[bytes, bytes, bytes]:
         """
         Start a client mlkem768x25519-sha256 exchange and build a server reply.
+
+        @param sReplyOverride: Optional raw C{S_REPLY} bytes to use instead of
+            generating a valid server reply; uses a placeholder shared secret.
+        @param serverData: Optional server version and KEXINIT bytes to feed
+            into the client protocol instead of C{self.transport.value()}.
+
+        @return: A 3-tuple of C{(exchangeHash, signature, packetStart)}.
         """
-        self.test_KEXINIT()
+        if serverData is None:
+            self.test_KEXINIT()
+        else:
+            self.proto.supportedKeyExchanges = [self.kexAlgorithm]
+            self.proto.dataReceived(serverData)
 
         privKey = MockFactory().getPrivateKeys()[b"ssh-rsa"]
         pubKey = MockFactory().getPublicKeys()[b"ssh-rsa"]
@@ -3036,7 +3058,12 @@ class ClientSSHTransportMLKEM768X25519Tests(
         SSHClientTransport completes mlkem768x25519-sha256 key exchange on a
         valid SSH_MSG_KEX_HYBRID_REPLY.
         """
-        exchangeHash, signature, packetStart = self._begin_KEX_HYBRID_REPLY()
+        serverData = self.transport.value().replace(
+            self.proto.ourVersionString, b"SSH-2.0-OpenSSH_10.5", 1
+        )
+        exchangeHash, signature, packetStart = self._begin_KEX_HYBRID_REPLY(
+            serverData=serverData
+        )
 
         def _cb(value: None) -> None:
             self.assertIsNone(value)

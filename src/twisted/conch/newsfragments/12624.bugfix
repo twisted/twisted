@@ -1,0 +1,1 @@
+twisted.conch.ssh._kex.cryptographyHasMLKEM now checks default_backend().mlkem_supported() instead of importing hpke, preventing SSHServerTransport and SSHClientTransport from advertising mlkem768x25519-sha256 on cryptography builds without ML-KEM backend support.

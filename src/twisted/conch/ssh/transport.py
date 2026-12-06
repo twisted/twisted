@@ -1876,6 +1876,15 @@ class SSHClientTransport(SSHTransportBase):
     @ivar _dhPreferredGroupSize: Preferred group size advertised by the client
         in MSG_KEX_DH_GEX_REQUEST.
     @type _dhPreferredGroupSize: int
+
+    @ivar ecPriv: Ephemeral private key for ECDH or the X25519 component of
+        a PQ/T Hybrid key exchange.
+
+    @ivar _mlkemPriv: Ephemeral ML-KEM-768 private key for a PQ/T Hybrid key
+        exchange.
+
+    @ivar _cInit: Serialized C_INIT payload sent in SSH_MSG_KEX_HYBRID_INIT.
+    @type _cInit: L{bytes}
     """
 
     isClient = True

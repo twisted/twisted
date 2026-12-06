@@ -19,15 +19,22 @@ if TYPE_CHECKING:
     # NB: Not a real attribute at runtime.
     from hashlib import _Hash
 
-try:
-    from cryptography.hazmat.backends import default_backend
-    from cryptography.hazmat.primitives.asymmetric import mlkem  # noqa: F401
-except ImportError:
-    # cryptography older than 47.0.0
-    cryptographyHasMLKEM = False
-else:
+
+def _isMLKEMSupported() -> bool:
+    """
+    Return C{True} if C{cryptography} and its active backend support ML-KEM.
+    """
+    try:
+        from cryptography.hazmat.backends import default_backend
+        from cryptography.hazmat.primitives.asymmetric import mlkem  # noqa: F401
+    except ImportError:
+        # cryptography older than 47.0.0
+        return False
     # 47.0.0 added the API (AWS-LC/BoringSSL); 48.0.0 added OpenSSL 3.5+ support.
-    cryptographyHasMLKEM = default_backend().mlkem_supported()
+    return bool(default_backend().mlkem_supported())
+
+
+cryptographyHasMLKEM = _isMLKEMSupported()
 
 
 class _HashFactory(Protocol):
