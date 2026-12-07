@@ -13,6 +13,7 @@ protocol support for HTTP-type protocols.
 This API is currently considered private because it's in early draft form. When
 it has stabilised, it'll be made public.
 """
+
 from __future__ import annotations
 
 import io
@@ -115,8 +116,8 @@ class H2Connection(Protocol, TimeoutMixin):
     """
 
     # These all REALLY need to be constructor arguments.
-    factory: HTTPFactory = None  # type:ignore[assignment]
-    site: Site = None  # type:ignore[assignment]
+    factory: HTTPFactory = None  # type: ignore[assignment]
+    site: Site = None  # type: ignore[assignment]
     # None defaults for legacy compatibility.
     requestFactory: _SomeRequestFactory
 
@@ -726,7 +727,7 @@ class H2Connection(Protocol, TimeoutMixin):
 
         @return: An L{IAddress} provider.
         """
-        return self.transport.getPeer()  # type:ignore[union-attr]
+        return self.transport.getPeer()  # type: ignore[union-attr]
 
     def getHost(self) -> IAddress:
         """
@@ -735,7 +736,7 @@ class H2Connection(Protocol, TimeoutMixin):
 
         @return: An L{IAddress} provider.
         """
-        return self.transport.getHost()  # type:ignore[union-attr]
+        return self.transport.getHost()  # type: ignore[union-attr]
 
     def openStreamWindow(self, streamID: int, increment: int) -> None:
         """
@@ -974,9 +975,9 @@ class H2Stream:
         self.path: bytes | None = None
         self.producer: IPushProducer | _PullToPush | None = None
         self._producerProducing = False
-        self._inboundDataBuffer: deque[
-            tuple[bytes, int] | tuple[Literal[-1], None]
-        ] = deque()
+        self._inboundDataBuffer: deque[tuple[bytes, int] | tuple[Literal[-1], None]] = (
+            deque()
+        )
         self._conn = connection
         self._request: _IChannelRequest = _invokeSomeRequestFactory(
             requestFactory, self
@@ -1235,7 +1236,7 @@ class H2Stream:
             self.producer = producer
         else:
             # `streaming` bool asserts that the producer is a push producer.
-            self.producer = producer  # type:ignore[assignment]
+            self.producer = producer  # type: ignore[assignment]
 
         self._producerProducing = True
 

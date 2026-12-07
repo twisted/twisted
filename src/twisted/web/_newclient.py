@@ -483,9 +483,9 @@ class HTTPClientParser(HTTPParser):
             self._finished(self.clearLineBuffer())
             self.response._bodyDataFinished()
         else:
-            transferDecoder: Callable[
-                [Callable[[bytes], None], Callable[[bytes], None]], Any
-            ] | None
+            transferDecoder: (
+                Callable[[Callable[[bytes], None], Callable[[bytes], None]], Any] | None
+            )
             transferEncodingHeaders = self.connHeaders.getRawHeaders(
                 b"Transfer-Encoding"
             )
@@ -1637,7 +1637,7 @@ class HTTP11ClientProtocol(Protocol):
         else:
             # Just in case we had paused the transport, resume it before
             # considering it quiescent again.
-            producer: IPushProducer = self.transport  # type:ignore[assignment]
+            producer: IPushProducer = self.transport  # type: ignore[assignment]
             producer.resumeProducing()
 
             # We call the quiescent callback first, to ensure connection gets
