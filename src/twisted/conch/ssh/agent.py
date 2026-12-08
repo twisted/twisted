@@ -198,15 +198,15 @@ class SSHAgentServer(protocol.Protocol):
         # need to pre-read the key data so we can get past it to the comment string
         keyType, rest = getNS(data)
         if keyType == b"ssh-rsa":
-            fields = 6
+            fieldsCount = 6
         elif keyType == b"ssh-dss":
-            fields = 5
+            fieldsCount = 5
         elif keyType == _mldsa.SSH_MLDSA44_ED25519:
-            fields = 2
+            fieldsCount = 2
         else:
             raise keys.BadKeyError("unknown blob type: %s" % keyType)
 
-        rest = getNS(rest, fields)[-1]
+        rest = getNS(rest, fieldsCount)[-1]
         comment, rest = getNS(rest)  # the comment, tacked onto the end of the key blob
 
         k = keys.Key.fromString(data, type="private_blob")  # not wrapped in NS here
