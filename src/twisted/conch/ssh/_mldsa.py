@@ -21,20 +21,20 @@ except ImportError:
     # ML-DSA was added in cryptography 47.
     mldsa = None  # type: ignore[assignment]
 
-algorithm = b"ssh-mldsa44-ed25519"
+SSH_MLDSA44_ED25519 = b"ssh-mldsa44-ed25519"
 supported = (
     mldsa is not None
     and default_backend().mldsa_supported()
     and default_backend().ed25519_supported()
 )
-_label = b"COMPSIG-MLDSA44-Ed25519-SHA512"
+_COMPSIG_MLDSA44_ED25519_SHA512 = b"COMPSIG-MLDSA44-Ed25519-SHA512"
 
 
 def matchesKeyType(name: bytes, blob: bytes) -> bool:
     """
     Return whether the name and blob both identify a composite key or neither does.
     """
-    return (name == algorithm) == blob.startswith(NS(algorithm))
+    return (name == SSH_MLDSA44_ED25519) == blob.startswith(NS(SSH_MLDSA44_ED25519))
 
 
 def _message(label: bytes, data: bytes) -> bytes:
@@ -76,8 +76,8 @@ class PublicKey:
         """
         if len(signature) != 2484:
             raise InvalidSignature
-        message = _message(_label, data)
-        self._ml.verify(signature[:2420], message, _label)
+        message = _message(_COMPSIG_MLDSA44_ED25519_SHA512, data)
+        self._ml.verify(signature[:2420], message, _COMPSIG_MLDSA44_ED25519_SHA512)
         self._ed.verify(signature[2420:], message)
 
 
@@ -126,5 +126,7 @@ class PrivateKey:
         """
         Return the ML-DSA-44 signature followed by the Ed25519 signature.
         """
-        message = _message(_label, data)
-        return self._ml.sign(message, _label) + self._ed.sign(message)
+        message = _message(_COMPSIG_MLDSA44_ED25519_SHA512, data)
+        return self._ml.sign(message, _COMPSIG_MLDSA44_ED25519_SHA512) + self._ed.sign(
+            message
+        )

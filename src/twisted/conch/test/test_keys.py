@@ -1840,7 +1840,7 @@ attr n:
         Loading a cmoposite key fails when the backend does not support it.
         """
         self.patch(_mldsa, "supported", False)
-        blob = common.NS(_mldsa.algorithm) + common.NS(bytes(1344))
+        blob = common.NS(_mldsa.SSH_MLDSA44_ED25519) + common.NS(bytes(1344))
         with self.assertRaisesRegex(keys.BadKeyError, "not supported by this backend"):
             keys.Key.fromString(blob)
 
@@ -1864,7 +1864,7 @@ class CompositeKeyTests(unittest.TestCase):
         composite = keys.Key(_mldsa.PrivateKey.generate()).public().toString("openssh")
         for name, line in (
             (b"ssh-rsa", composite),
-            (_mldsa.algorithm, keydata.publicRSA_openssh),
+            (_mldsa.SSH_MLDSA44_ED25519, keydata.publicRSA_openssh),
         ):
             with self.assertRaisesRegex(
                 keys.BadKeyError, "does not match public key blob"
@@ -1944,11 +1944,16 @@ class CompositeKeyTests(unittest.TestCase):
         """
         ed = keys.Key(_mldsa.PrivateKey.generate()._ed)
         self.assertRaises(
-            keys.BadSignatureAlgorithmError, ed.sign, b"message", _mldsa.algorithm
+            keys.BadSignatureAlgorithmError,
+            ed.sign,
+            b"message",
+            _mldsa.SSH_MLDSA44_ED25519,
         )
         _, raw, _ = common.getNS(ed.sign(b"message"), 2)
         self.assertFalse(
-            ed.public().verify(common.NS(_mldsa.algorithm) + common.NS(raw), b"message")
+            ed.public().verify(
+                common.NS(_mldsa.SSH_MLDSA44_ED25519) + common.NS(raw), b"message"
+            )
         )
 
     def test_invalidKey(self) -> None:
@@ -1960,8 +1965,8 @@ class CompositeKeyTests(unittest.TestCase):
         for malformed in (
             blob[:-1],
             blob + b"x",
-            common.NS(_mldsa.algorithm) + b"\xff" * 4 + key.data()["a"],
-            common.NS(_mldsa.algorithm) + common.NS(key.data()["a"] + b"x"),
+            common.NS(_mldsa.SSH_MLDSA44_ED25519) + b"\xff" * 4 + key.data()["a"],
+            common.NS(_mldsa.SSH_MLDSA44_ED25519) + common.NS(key.data()["a"] + b"x"),
         ):
             self.assertRaises(keys.BadKeyError, keys.Key.fromString, malformed)
         for malformed in (
