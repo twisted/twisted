@@ -3245,7 +3245,8 @@ class TransportLoopbackTests(TestCase):
         from twisted.conch.ssh import _mldsa
 
         self.assertEqual(
-            _mldsa.algorithm in transport.SSHClientTransport.supportedPublicKeys,
+            _mldsa.SSH_MLDSA44_ED25519
+            in transport.SSHClientTransport.supportedPublicKeys,
             _mldsa.supported,
         )
 

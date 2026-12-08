@@ -311,7 +311,7 @@ class Key:
 
             return keyObject
 
-        if keyType == _mldsa.algorithm:
+        if keyType == _mldsa.SSH_MLDSA44_ED25519:
             return cls._fromMLDSABlob(rest, private=False)
 
         if keyType in [b"ssh-ed25519"]:
@@ -393,7 +393,7 @@ class Key:
             return cls._fromECEncodedPoint(
                 encodedPoint=q, curve=keyType, privateValue=privateValue
             )
-        elif keyType == _mldsa.algorithm:
+        elif keyType == _mldsa.SSH_MLDSA44_ED25519:
             return cls._fromMLDSABlob(rest, private=True)
         elif keyType == b"ssh-ed25519":
             # OpenSSH's format repeats the public key bytes for some reason.
@@ -783,7 +783,7 @@ class Key:
         if data.startswith(b"("):
             return "private_lsh"
 
-        if data.startswith(common.NS(_mldsa.algorithm)):
+        if data.startswith(common.NS(_mldsa.SSH_MLDSA44_ED25519)):
             # Composite keys have no agent v3 format, so no field count is needed.
             return "blob"
 
@@ -1153,7 +1153,7 @@ class Key:
             "RSA": b"ssh-rsa",
             "DSA": b"ssh-dss",
             "Ed25519": b"ssh-ed25519",
-            "MLDSA44-Ed25519": _mldsa.algorithm,
+            "MLDSA44-Ed25519": _mldsa.SSH_MLDSA44_ED25519,
         }[self.type()]
 
     def supportedSignatureAlgorithms(self):
@@ -1187,7 +1187,7 @@ class Key:
             else:
                 return None
 
-        if self.type() == "Ed25519" and signatureType != _mldsa.algorithm:
+        if self.type() == "Ed25519" and signatureType != _mldsa.SSH_MLDSA44_ED25519:
             return hashes.SHA512()
 
         return {

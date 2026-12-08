@@ -471,7 +471,7 @@ class SSHTransportBase(protocol.Protocol):
     supportedKeyExchanges = _kex.getSupportedKeyExchanges()
     supportedPublicKeys = []
     if _mldsa.supported:
-        supportedPublicKeys.append(_mldsa.algorithm)
+        supportedPublicKeys.append(_mldsa.SSH_MLDSA44_ED25519)
 
     # Add the supported EC keys, and change the name from ecdh* to ecdsa*
     for eckey in supportedKeyExchanges:

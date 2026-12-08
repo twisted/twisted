@@ -201,7 +201,7 @@ class SSHAgentServer(protocol.Protocol):
             fields = 6
         elif keyType == b"ssh-dss":
             fields = 5
-        elif keyType == _mldsa.algorithm:
+        elif keyType == _mldsa.SSH_MLDSA44_ED25519:
             fields = 2
         else:
             raise keys.BadKeyError("unknown blob type: %s" % keyType)
