@@ -1915,8 +1915,8 @@ class CompositeKeyTests(unittest.TestCase):
             + b"\x00"
             + sha512(message).digest()
         )
-        private.ml.public_key().verify(raw[:2420], signed, label)
-        private.ed.public_key().verify(raw[2420:], signed)
+        private._ml.public_key().verify(raw[:2420], signed, label)
+        private._ed.public_key().verify(raw[2420:], signed)
         self.assertTrue(public.verify(signature, message))
         self.assertFalse(public.verify(signature, b"other message"))
         for offset in (0, 2420):
@@ -1942,7 +1942,7 @@ class CompositeKeyTests(unittest.TestCase):
         """
         A composite algorithm name cannot be used for a plain Ed25519 signature.
         """
-        ed = keys.Key(_mldsa.PrivateKey.generate().ed)
+        ed = keys.Key(_mldsa.PrivateKey.generate()._ed)
         self.assertRaises(
             keys.BadSignatureAlgorithmError, ed.sign, b"message", _mldsa.algorithm
         )

@@ -51,8 +51,8 @@ class PublicKey:
     The ML-DSA-44 and Ed25519 public keys needed to verify a composite signature.
     """
 
-    ml: mldsa.MLDSA44PublicKey
-    ed: ed25519.Ed25519PublicKey
+    _ml: mldsa.MLDSA44PublicKey
+    _ed: ed25519.Ed25519PublicKey
 
     @classmethod
     def fromBytes(cls, data: bytes) -> PublicKey:
@@ -68,7 +68,7 @@ class PublicKey:
         """
         Return the two raw public keys in wire order, ML-DSA-44 first.
         """
-        return self.ml.public_bytes_raw() + self.ed.public_bytes_raw()
+        return self._ml.public_bytes_raw() + self._ed.public_bytes_raw()
 
     def verify(self, signature: bytes, data: bytes) -> None:
         """
@@ -77,8 +77,8 @@ class PublicKey:
         if len(signature) != 2484:
             raise InvalidSignature
         message = _message(_label, data)
-        self.ml.verify(signature[:2420], message, _label)
-        self.ed.verify(signature[2420:], message)
+        self._ml.verify(signature[:2420], message, _label)
+        self._ed.verify(signature[2420:], message)
 
 
 @dataclass(frozen=True, repr=False)
@@ -87,8 +87,8 @@ class PrivateKey:
     The ML-DSA-44 and Ed25519 private keys used to sign the same message.
     """
 
-    ml: mldsa.MLDSA44PrivateKey
-    ed: ed25519.Ed25519PrivateKey
+    _ml: mldsa.MLDSA44PrivateKey
+    _ed: ed25519.Ed25519PrivateKey
 
     @classmethod
     def generate(cls) -> PrivateKey:
@@ -113,18 +113,18 @@ class PrivateKey:
         """
         Return the ML-DSA-44 seed followed by the Ed25519 seed.
         """
-        return self.ml.private_bytes_raw() + self.ed.private_bytes_raw()
+        return self._ml.private_bytes_raw() + self._ed.private_bytes_raw()
 
     # Key.public() expects cryptography's public_key() method on every private key.
     def public_key(self) -> PublicKey:
         """
         Return the public key for this composite identity.
         """
-        return PublicKey(self.ml.public_key(), self.ed.public_key())
+        return PublicKey(self._ml.public_key(), self._ed.public_key())
 
     def sign(self, data: bytes) -> bytes:
         """
         Return the ML-DSA-44 signature followed by the Ed25519 signature.
         """
         message = _message(_label, data)
-        return self.ml.sign(message, _label) + self.ed.sign(message)
+        return self._ml.sign(message, _label) + self._ed.sign(message)
