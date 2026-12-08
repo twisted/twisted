@@ -206,7 +206,9 @@ class SSHAgentServer(protocol.Protocol):
         else:
             raise keys.BadKeyError("unknown blob type: %s" % keyType)
 
-        rest = getNS(rest, fieldsCount)[-1]
+        rest = getNS(rest, fieldsCount)[
+            -1
+        ]  # ignore the key data for now, we just want the comment
         comment, rest = getNS(rest)  # the comment, tacked onto the end of the key blob
 
         k = keys.Key.fromString(data, type="private_blob")  # not wrapped in NS here
