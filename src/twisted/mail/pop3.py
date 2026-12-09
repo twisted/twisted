@@ -824,11 +824,16 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         Handle a USER command.
 
         Save the username and send a successful response prompting the client
-        for the password.
+        for the password.  If the session is already authenticated (in the
+        TRANSACTION state), send an error response without modifying session
+        state.
 
         @type user: L{bytes}
         @param user: A username.
         """
+        if self.mbox is not None:
+            self.failResponse(b"USER not allowed after authentication")
+            return
         self._userIs = user
         self.successResponse(b"USER accepted, send PASS")
 
@@ -839,8 +844,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         If a USER command was previously received, authenticate the user and
         complete the authorization process with the L{_cbMailbox} callback
         function on success or the L{_ebMailbox} and L{_ebUnexpected} errback
-        functions on failure.  If a USER command was not previously received,
-        send an error response.
+        functions on failure.  If the session is already authenticated (in the
+        TRANSACTION state) or a USER command was not previously received, send
+        an error response.
 
         @type password: L{bytes}
         @param password: A password.
@@ -848,6 +854,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type words: L{tuple} of L{bytes}
         @param words: Other parts of the password split by spaces.
         """
+        if self.mbox is not None:
+            self.failResponse(b"PASS not allowed after authentication")
+            return
         if self._userIs is None:
             self.failResponse(b"USER required before PASS")
             return
