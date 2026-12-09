@@ -10,6 +10,14 @@ Data used by test_keys as well as others.
 
 
 from base64 import decodebytes
+from unittest import skipUnless
+
+from twisted.python.reflect import requireModule
+
+requiresMLDSA = skipUnless(
+    getattr(requireModule("twisted.conch.ssh._mldsa"), "supported", False),
+    "ML-DSA-44/Ed25519 is not supported",
+)
 
 RSAData = {
     "n": int(
