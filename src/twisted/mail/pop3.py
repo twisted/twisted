@@ -435,6 +435,7 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
     magic: bytes | None = None
     _userIs = None
     _onLogout = None
+    _disconnected = False
 
     AUTH_CMDS = [b"CAPA", b"USER", b"PASS", b"APOP", b"AUTH", b"RPOP", b"QUIT"]
 
@@ -476,6 +477,7 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type reason: L{Failure}
         @param reason: The reason the connection was terminated.
         """
+        self._disconnected = True
         if self._onLogout is not None:
             self._onLogout()
             self._onLogout = None
@@ -778,10 +780,19 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @param user: The user being authenticated.
         """
         (interface, avatar, logout) = result
+        if self._disconnected:
+            if logout is not None:
+                logout()
+            return
+
         if interface is not IMailbox:
             self.failResponse(b"Authentication failed")
             log.err("_cbMailbox() called with an interface other than IMailbox")
             return
+
+        if self._onLogout is not None:
+            self._onLogout()
+            self._onLogout = None
 
         self.mbox = avatar
         self._onLogout = logout

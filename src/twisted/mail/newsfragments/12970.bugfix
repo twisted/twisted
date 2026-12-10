@@ -1,0 +1,1 @@
+twisted.mail.pop3.POP3 now calls the avatar logout callback when asynchronous authentication completes after the connection has been lost or when re-authenticating over an existing session.

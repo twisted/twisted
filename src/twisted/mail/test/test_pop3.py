@@ -24,7 +24,7 @@ import twisted.mail.protocols
 from twisted import cred, internet, mail
 from twisted.cred.credentials import IUsernameHashedPassword
 from twisted.internet import defer
-from twisted.internet.testing import LineSendingProtocol
+from twisted.internet.testing import LineSendingProtocol, StringTransport
 from twisted.mail import pop3
 from twisted.protocols import loopback
 from twisted.python import failure
@@ -1611,3 +1611,61 @@ class APOPCredentialsTests(unittest.SynchronousTestCase):
         L{twisted.cred.credentials.IUsernameHashedPassword}.
         """
         self.assertTrue(verifyClass(IUsernameHashedPassword, pop3.APOPCredentials))
+
+
+class POP3LogoutLifecycleTests(unittest.SynchronousTestCase):
+    """
+    Tests for avatar logout cleanup in L{pop3.POP3}.
+    """
+
+    def _makeProtocol(self):
+        protocol = pop3.POP3()
+        protocol.factory = type("_QuietFactory", (), {"noisy": False})()
+        transport = StringTransport()
+        protocol.makeConnection(transport)
+        protocol.setTimeout(None)
+        return protocol, transport
+
+    def test_logoutCalledWhenDisconnectedBeforeAuthCompletes(self):
+        """
+        If the connection is lost while asynchronous authentication is pending,
+        L{pop3.POP3._cbMailbox} invokes the new avatar's logout callback
+        immediately instead of leaking it.
+        """
+        protocol, transport = self._makeProtocol()
+        transport.clear()
+        calls = []
+
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        protocol._cbMailbox(
+            (pop3.IMailbox, object(), lambda: calls.append("logout")),
+            b"alice",
+        )
+
+        self.assertEqual(calls, ["logout"])
+        self.assertIsNone(protocol._onLogout)
+        self.assertIsNone(protocol.mbox)
+        self.assertEqual(transport.value(), b"")
+
+    def test_logoutCalledOnReauthentication(self):
+        """
+        Re-authenticating on an already authenticated L{pop3.POP3} connection
+        releases the previous avatar's logout callback before storing the new
+        one.
+        """
+        protocol, _ = self._makeProtocol()
+        calls = []
+
+        protocol._cbMailbox(
+            (pop3.IMailbox, object(), lambda: calls.append("first")),
+            b"alice",
+        )
+        protocol._cbMailbox(
+            (pop3.IMailbox, object(), lambda: calls.append("second")),
+            b"bob",
+        )
+        self.assertEqual(calls, ["first"])
+
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        self.assertEqual(calls, ["first", "second"])
+        self.assertIsNone(protocol._onLogout)
