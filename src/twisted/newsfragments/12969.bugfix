@@ -1,0 +1,1 @@
+twisted.protocols.ftp.DTP now pauses its transport on connection until a consumer is registered (by STOR), so a peer can no longer make the server buffer unbounded amounts of data before issuing a transfer command.

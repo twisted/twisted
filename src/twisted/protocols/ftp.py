@@ -457,6 +457,11 @@ class DTP(protocol.Protocol):
         self.isConnected = True
         self.factory.deferred.callback(None)
         self._buffer = []
+        # No consumer is registered yet (e.g. STOR has not been issued).
+        # Pause reading so a peer cannot make us buffer unbounded
+        # pre-consumer data; registerConsumer() resumes.
+        if self.transport is not None:
+            self.transport.pauseProducing()
 
     def connectionLost(self, reason):
         self.isConnected = False
@@ -565,6 +570,8 @@ class DTP(protocol.Protocol):
         assert self._cons is None
         self._cons = cons
         self._cons.registerProducer(self, True)
+        if self.transport is not None:
+            self.transport.resumeProducing()
         for chunk in self._buffer:
             self._conswrite(chunk)
         self._buffer = None

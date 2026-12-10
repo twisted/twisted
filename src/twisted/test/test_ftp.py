@@ -1841,6 +1841,53 @@ class DTPTests(TestCase):
         dataSent = self.transport.value()
         self.assertEqual(lineContent + b"\r\n", dataSent)
 
+    def test_dataReceivedBeforeConsumerPausesTransport(self):
+        """
+        Data arriving before a consumer is registered (e.g. before STOR)
+        pauses the transport immediately on connection, so the reactor
+        stops delivering data and the pre-consumer buffer stays bounded
+        to at most the chunk(s) already in flight when pause took effect.
+        """
+        dtpInstance = self.factory.buildProtocol(None)
+        dtpInstance.makeConnection(self.transport)
+        self.assertEqual(self.transport.producerState, "paused")
+
+        # At most the chunk already in flight when the pause landed.
+        dtpInstance.dataReceived(b"A" * 65536)
+
+        buffered = sum(len(part) for part in dtpInstance._buffer)
+        self.assertLessEqual(buffered, 65536)
+        self.assertEqual(self.transport.producerState, "paused")
+
+    def test_registerConsumerResumesAndDrains(self):
+        """
+        Registering a consumer (the STOR path) resumes the transport and
+        drains data buffered before registration, without loss.
+        """
+        dtpInstance = self.factory.buildProtocol(None)
+        dtpInstance.makeConnection(self.transport)
+        dtpInstance.dataReceived(b"hello ")
+
+        written = []
+
+        class Consumer:
+            def registerProducer(self, producer, streaming):
+                self.producer = producer
+
+            def unregisterProducer(self):
+                pass
+
+            def write(self, data):
+                written.append(data)
+
+        dtpInstance.registerConsumer(Consumer())
+        self.assertEqual(self.transport.producerState, "producing")
+        self.assertEqual(b"".join(written), b"hello ")
+        self.assertIsNone(dtpInstance._buffer)
+
+        dtpInstance.dataReceived(b"world")
+        self.assertEqual(b"".join(written), b"hello world")
+
 
 # -- Client Tests -----------------------------------------------------------
 
