@@ -409,6 +409,11 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
     @ivar _onLogout: The function to be executed when the connection is
         lost.
 
+    @type _disconnected: L{bool}
+    @ivar _disconnected: Whether L{connectionLost} has run.  A login
+        completing afterwards releases its avatar immediately instead of
+        storing this logout, which would never be invoked.
+
     @type mbox: L{IMailbox} provider
     @ivar mbox: The mailbox for the authenticated user.
 
@@ -435,6 +440,7 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
     magic: bytes | None = None
     _userIs = None
     _onLogout = None
+    _disconnected = False
 
     AUTH_CMDS = [b"CAPA", b"USER", b"PASS", b"APOP", b"AUTH", b"RPOP", b"QUIT"]
 
@@ -479,6 +485,7 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         if self._onLogout is not None:
             self._onLogout()
             self._onLogout = None
+        self._disconnected = True
         self.setTimeout(None)
 
     def generateMagic(self):
@@ -783,6 +790,19 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
             log.err("_cbMailbox() called with an interface other than IMailbox")
             return
 
+        if self._disconnected:
+            # The client went away while authentication was pending, so
+            # connectionLost will never run again to invoke this logout.
+            # Release the freshly created avatar immediately rather than
+            # storing its logout where it would leak.
+            logout()
+            self.successResponse("Authentication succeeded")
+            return
+
+        if self._onLogout is not None:
+            # Re-authentication replaces the previous avatar; release it
+            # first instead of leaking its logout.
+            self._onLogout()
         self.mbox = avatar
         self._onLogout = logout
         self.successResponse("Authentication succeeded")

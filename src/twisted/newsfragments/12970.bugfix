@@ -1,0 +1,1 @@
+twisted.mail.pop3 now releases the avatar logout immediately when authentication completes after the client disconnected, and releases the previous avatar on re-authentication, instead of leaking the logout callback.

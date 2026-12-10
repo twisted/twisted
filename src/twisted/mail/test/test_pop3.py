@@ -24,7 +24,7 @@ import twisted.mail.protocols
 from twisted import cred, internet, mail
 from twisted.cred.credentials import IUsernameHashedPassword
 from twisted.internet import defer
-from twisted.internet.testing import LineSendingProtocol
+from twisted.internet.testing import LineSendingProtocol, StringTransport
 from twisted.mail import pop3
 from twisted.protocols import loopback
 from twisted.python import failure
@@ -1560,6 +1560,142 @@ class ValueErrorAsyncDeferredCommandTests(ValueErrorCommandTests):
             d, a = self.pop3Server.mbox.waiting.pop()
             d.callback(a)
         ValueErrorCommandTests._flush(self)
+
+
+class POP3LogoutLifecycleTests(unittest.TestCase):
+    """
+    Tests for L{pop3.POP3} avatar logout when authentication completes
+    after the client disconnected, or when authentication repeats.
+    """
+
+    def _makeProtocol(self):
+        """
+        Create a connected L{pop3.POP3} protocol with a silent factory.
+        """
+        protocol = pop3.POP3()
+
+        class QuietFactory:
+            noisy = False
+
+        protocol.factory = QuietFactory()
+        protocol.transport = StringTransport()
+        protocol.makeConnection(protocol.transport)
+        protocol.setTimeout(None)
+        return protocol
+
+    def _mailboxResult(self, calls, label):
+        """
+        Build an L{IMailbox} login result whose logout records C{label}.
+        """
+        avatar = object()
+        return (pop3.IMailbox, avatar, lambda: calls.append(label)), avatar
+
+    def test_authThenDisconnectLogsOut(self):
+        """
+        The normal order: authentication completes, then the client
+        disconnects, and the avatar logout runs exactly once.
+        """
+        protocol = self._makeProtocol()
+        calls = []
+        result, avatar = self._mailboxResult(calls, "logout")
+        protocol._cbMailbox(result, b"alice")
+        self.assertIdentical(protocol.mbox, avatar)
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        self.assertEqual(calls, ["logout"])
+        self.assertIsNone(protocol._onLogout)
+
+    def test_disconnectThenAsyncAuthLogsOutImmediately(self):
+        """
+        The client disconnects while asynchronous authentication is still
+        pending; when the login later succeeds, the new avatar's logout
+        runs immediately instead of being stored and leaked.
+        """
+        protocol = self._makeProtocol()
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        calls = []
+        result, avatar = self._mailboxResult(calls, "logout")
+        protocol._cbMailbox(result, b"alice")
+        self.assertEqual(calls, ["logout"])
+        self.assertIsNone(protocol._onLogout)
+        self.assertIsNone(protocol.mbox)
+
+    def test_reauthenticationLogsOutPreviousAvatar(self):
+        """
+        A second successful authentication releases the previous avatar
+        before replacing it, and a later disconnect releases the new one.
+        """
+        protocol = self._makeProtocol()
+        calls = []
+        first, firstAvatar = self._mailboxResult(calls, "first")
+        second, secondAvatar = self._mailboxResult(calls, "second")
+        protocol._cbMailbox(first, b"alice")
+        self.assertIdentical(protocol.mbox, firstAvatar)
+        protocol._cbMailbox(second, b"bob")
+        self.assertEqual(calls, ["first"])
+        self.assertIdentical(protocol.mbox, secondAvatar)
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        self.assertEqual(calls, ["first", "second"])
+        self.assertIsNone(protocol._onLogout)
+
+    def test_disconnectedReauthenticationLogsOutBothAvatars(self):
+        """
+        An avatar installed before the disconnect is released by
+        C{connectionLost}; one arriving afterwards is released at once.
+        """
+        protocol = self._makeProtocol()
+        calls = []
+        first, firstAvatar = self._mailboxResult(calls, "first")
+        second, secondAvatar = self._mailboxResult(calls, "second")
+        protocol._cbMailbox(first, b"alice")
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        self.assertEqual(calls, ["first"])
+        protocol._cbMailbox(second, b"bob")
+        self.assertEqual(calls, ["first", "second"])
+        self.assertIsNone(protocol._onLogout)
+        self.assertIdentical(protocol.mbox, firstAvatar)
+
+    def test_connectionLostAfterLateAuthDoesNotLogoutTwice(self):
+        """
+        After a late authentication has already released its avatar, a
+        further C{connectionLost} does not invoke the logout again.
+        """
+        protocol = self._makeProtocol()
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        calls = []
+        result, _avatar = self._mailboxResult(calls, "logout")
+        protocol._cbMailbox(result, b"alice")
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        self.assertEqual(calls, ["logout"])
+
+    def test_authAfterDisconnectStillReplies(self):
+        """
+        A login completing after disconnect still attempts the success
+        response (written to the dead transport, as before), while
+        releasing the avatar immediately.
+        """
+        protocol = self._makeProtocol()
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        calls = []
+        result, _avatar = self._mailboxResult(calls, "logout")
+        protocol._cbMailbox(result, b"alice")
+        self.assertEqual(calls, ["logout"])
+        self.assertIn(b"Authentication succeeded", protocol.transport.value())
+
+    def test_wrongInterfaceAfterDisconnect(self):
+        """
+        A login result for the wrong interface after disconnect is
+        rejected without releasing anything or installing a mailbox.
+        """
+        protocol = self._makeProtocol()
+        protocol.connectionLost(failure.Failure(Exception("client disconnected")))
+        calls = []
+        avatar = object()
+        result = (object, avatar, lambda: calls.append("logout"))
+        protocol._cbMailbox(result, b"alice")
+        self.assertEqual(calls, [])
+        self.assertIsNone(protocol._onLogout)
+        self.assertIsNone(protocol.mbox)
+        self.assertIn(b"-ERR Authentication failed", protocol.transport.value())
 
 
 class POP3MiscTests(unittest.SynchronousTestCase):
