@@ -101,6 +101,26 @@ class _BufferingProtocol(protocol.Protocol):
         self.d.callback(self)
 
 
+class _RecordingConsumer:
+    """
+    Consumer for L{ftp.DTP.registerConsumer} tests: records the producer
+    it was given and every chunk written to it.
+    """
+
+    def __init__(self, written):
+        self.written = written
+        self.producer = None
+
+    def registerProducer(self, producer, streaming):
+        self.producer = producer
+
+    def unregisterProducer(self):
+        self.producer = None
+
+    def write(self, data):
+        self.written.append(data)
+
+
 def passivemode_msg(protocol, host="127.0.0.1", port=12345):
     """
     Construct a passive mode message with the correct encoding
@@ -1869,18 +1889,7 @@ class DTPTests(TestCase):
         dtpInstance.dataReceived(b"hello ")
 
         written = []
-
-        class Consumer:
-            def registerProducer(self, producer, streaming):
-                self.producer = producer
-
-            def unregisterProducer(self):
-                pass
-
-            def write(self, data):
-                written.append(data)
-
-        dtpInstance.registerConsumer(Consumer())
+        dtpInstance.registerConsumer(_RecordingConsumer(written))
         self.assertEqual(self.transport.producerState, "producing")
         self.assertEqual(b"".join(written), b"hello ")
         self.assertIsNone(dtpInstance._buffer)
@@ -1912,23 +1921,57 @@ class DTPTests(TestCase):
         self.transport.protocol = dtpInstance
         dtpInstance.makeConnection(self.transport)
 
-        class Consumer:
-            def registerProducer(self, producer, streaming):
-                self.producer = producer
-
-            def unregisterProducer(self):
-                pass
-
-            def write(self, data):
-                pass
-
-        d = dtpInstance.registerConsumer(Consumer())
+        d = dtpInstance.registerConsumer(_RecordingConsumer([]))
         results = []
         d.addCallback(results.append)
 
         dtpInstance.connectionLost(failure.Failure(Exception("gone")))
         self.assertEqual(len(results), 1)
         self.assertFalse(self.transport.connected)
+
+    def test_closeTransportWithoutTransport(self):
+        """
+        L{ftp.DTP._closeTransport} is a no-op before a connection is
+        made (C{transport} is None).
+        """
+        ftp.DTP()._closeTransport()
+
+    def test_closeDTPWithNoDTPInstance(self):
+        """
+        L{ftp.FTP._closeDTP} tolerates there being no data connection
+        at all (C{dtpInstance} is None), as on transfer error paths
+        where the data connection was never established.
+        """
+        server = ftp.FTP()
+        server.dtpInstance = None
+        server._closeDTP()
+
+    def test_closeDTPWithPlaceholderInstance(self):
+        """
+        L{ftp.FTP._closeDTP} tolerates a placeholder dtpInstance with
+        no C{_closeTransport} (as used by L{FTPServerTestCase} tests
+        before a data connection exists) by closing its transport
+        directly, if it has one.
+        """
+        server = ftp.FTP()
+
+        class Placeholder:
+            transport = None
+
+        placeholder = Placeholder()
+        server.dtpInstance = placeholder
+        server._closeDTP()
+        self.assertIsNone(placeholder.transport)
+
+        closed = []
+
+        class FakeTransport:
+            def loseConnection(self):
+                closed.append(True)
+
+        placeholder.transport = FakeTransport()
+        server._closeDTP()
+        self.assertEqual(closed, [True])
 
 
 # -- Client Tests -----------------------------------------------------------
