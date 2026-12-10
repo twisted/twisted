@@ -937,6 +937,13 @@ class SMTPClient(basic.LineReceiver, policies.TimeoutMixin):
     # None, perform no timeout checking.
     timeout = None
 
+    # Whether the next byte to be sent by L{transformChunk} starts a new
+    # line of the message body, for the purpose of leading period
+    # (dot-stuffing) escapes.  Starts out C{True}, since the first byte
+    # of a message body starts its first line, and is reset by
+    # L{finishedFileTransfer} once a transfer completes.
+    _atLineStart = True
+
     def __init__(self, identity, logsize=10):
         if isinstance(identity, str):
             identity = identity.encode("ascii")
@@ -1111,11 +1118,30 @@ class SMTPClient(basic.LineReceiver, policies.TimeoutMixin):
 
         This method also resets the idle timeout so that as long as process is
         being made sending the message body, the client will not time out.
+
+        Leading period escapes are tracked across chunk boundaries: the
+        body arrives in chunks (see L{FileSender.CHUNK_SIZE}), so a
+        newline at the end of one chunk and a period at the start of the
+        next must still be escaped.  Whether the next byte starts a line
+        is remembered in L{_atLineStart} between calls, and reset by
+        L{finishedFileTransfer} when a transfer completes.
+
+        @param chunk: A chunk of the message body.
+        @type chunk: L{bytes}
+
+        @return: The transformed chunk.
+        @rtype: L{bytes}
         """
         self.resetTimeout()
-        return chunk.replace(b"\n", b"\r\n").replace(b"\r\n.", b"\r\n..")
+        stuffed = chunk.replace(b"\n.", b"\n..")
+        if self._atLineStart and stuffed.startswith(b"."):
+            stuffed = b"." + stuffed
+        if stuffed:
+            self._atLineStart = stuffed.endswith(b"\n")
+        return stuffed.replace(b"\n", b"\r\n")
 
     def finishedFileTransfer(self, lastsent):
+        self._atLineStart = True
         if lastsent != b"\n":
             line = b"\r\n."
         else:

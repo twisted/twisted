@@ -1,0 +1,1 @@
+twisted.mail.smtp SMTPClient and twisted.mail.pop3 POP3 now dot-stuff leading periods across FileSender chunk boundaries, so a "." line starting exactly at a 16 KiB boundary no longer terminates the message early (SMTP smuggling).

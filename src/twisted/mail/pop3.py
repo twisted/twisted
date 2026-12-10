@@ -430,11 +430,19 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
     @type _auth: L{IUsernameHashedPassword
         <cred.credentials.IUsernameHashedPassword>} provider
     @ivar _auth: Authorization credentials.
+
+    @type _atLineStart: L{bool}
+    @ivar _atLineStart: Whether the next byte to be sent by
+        L{transformChunk} starts a new line of the message being sent,
+        for the purpose of leading period (dot-stuffing) escapes across
+        chunk boundaries.  Starts out C{True} and is reset when a file
+        transfer finishes.
     """
 
     magic: bytes | None = None
     _userIs = None
     _onLogout = None
+    _atLineStart = True
 
     AUTH_CMDS = [b"CAPA", b"USER", b"PASS", b"APOP", b"AUTH", b"RPOP", b"QUIT"]
 
@@ -1177,13 +1185,25 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         termination character (C{'.'}) by adding an extra one when one appears
         at the beginning of a line.
 
+        Leading period escapes are tracked across chunk boundaries: the
+        message arrives in chunks (see L{FileSender.CHUNK_SIZE}), so a
+        newline at the end of one chunk and a period at the start of the
+        next must still be stuffed.  Whether the next byte starts a line
+        is remembered in L{_atLineStart} between calls, and reset when a
+        transfer finishes.
+
         @type chunk: L{bytes}
         @param chunk: A string to transform.
 
         @rtype: L{bytes}
         @return: The transformed string.
         """
-        return chunk.replace(b"\n", b"\r\n").replace(b"\r\n.", b"\r\n..")
+        stuffed = chunk.replace(b"\n.", b"\n..")
+        if self._atLineStart and stuffed.startswith(b"."):
+            stuffed = b"." + stuffed
+        if stuffed:
+            self._atLineStart = stuffed.endswith(b"\n")
+        return stuffed.replace(b"\n", b"\r\n")
 
     def finishedFileTransfer(self, lastsent):
         """
@@ -1192,6 +1212,7 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type lastsent: L{bytes}
         @param lastsent: The last character of the file.
         """
+        self._atLineStart = True
         if lastsent != b"\n":
             line = b"\r\n."
         else:

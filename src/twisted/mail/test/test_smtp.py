@@ -312,6 +312,105 @@ class SMTPClientTests(TestCase, LoopbackMixin):
         self.assertEqual(transport.value(), b"")
         self.assertTrue(transport.disconnecting)
 
+    def _transformChunks(self, client, chunks):
+        """
+        Feed each chunk in C{chunks} through C{client.transformChunk}
+        and return the concatenated result, mirroring how L{FileSender}
+        delivers a message body one chunk at a time.
+        """
+        return b"".join(client.transformChunk(chunk) for chunk in chunks)
+
+    def test_dotStuffingAtChunkBoundary(self):
+        """
+        A line containing only C{"."} which starts exactly at a
+        L{FileSender.CHUNK_SIZE} chunk boundary is dot-stuffed, so the
+        server does not mistake it for the end of the DATA phase.
+        """
+        client = smtp.SMTPClient(b"localhost")
+        size = basic.FileSender.CHUNK_SIZE
+        msg = b"x" * (size - 1) + b"\n" + b".\n" + b"more body\n"
+        chunks = [msg[i : i + size] for i in range(0, len(msg), size)]
+        wire = self._transformChunks(client, chunks)
+        self.assertNotIn(b"\r\n.\r\n", wire)
+        self.assertIn(b"\r\n..\r\n", wire)
+
+    def test_dotStuffingAcrossSmallChunks(self):
+        """
+        Dot-stuffing works when chunk boundaries fall immediately after
+        a newline, on the newline itself, between the newline and the
+        C{"."}, or between every byte.
+        """
+        expected = b"ab\r\n..\r\ncd\r\n"
+        chunkings = [
+            [b"ab\n", b".\ncd\n"],
+            [b"ab", b"\n", b".\ncd\n"],
+            [b"ab\n.", b"\ncd\n"],
+            [b"a", b"b", b"\n", b".", b"\n", b"c", b"d", b"\n"],
+        ]
+        for chunks in chunkings:
+            client = smtp.SMTPClient(b"localhost")
+            self.assertEqual(self._transformChunks(client, chunks), expected, chunks)
+
+    def test_dotStuffingAtStartOfBody(self):
+        """
+        A C{"."} at the very start of the body, or right after a leading
+        newline delivered in an earlier chunk, is dot-stuffed.
+        """
+        client = smtp.SMTPClient(b"localhost")
+        self.assertEqual(client.transformChunk(b".first\n"), b"..first\r\n")
+        client = smtp.SMTPClient(b"localhost")
+        wire = self._transformChunks(client, [b"\n", b".rest\n"])
+        self.assertEqual(wire, b"\r\n..rest\r\n")
+        # An empty chunk neither emits anything nor disturbs the state.
+        client = smtp.SMTPClient(b"localhost")
+        wire = self._transformChunks(client, [b"ab\n", b"", b".\n"])
+        self.assertEqual(wire, b"ab\r\n..\r\n")
+
+    def test_noDotStuffingMidLineAcrossChunks(self):
+        """
+        A C{"."} which does not start a line is not stuffed, even when a
+        chunk boundary falls just before or just after it.
+        """
+        chunkings = [[b"a.", b"b\nx\n"], [b"a", b".b\nx\n"], [b"a.b\nx\n"]]
+        for chunks in chunkings:
+            client = smtp.SMTPClient(b"localhost")
+            self.assertEqual(
+                self._transformChunks(client, chunks), b"a.b\r\nx\r\n", chunks
+            )
+
+    def test_dotStuffingStateResetAfterTransfer(self):
+        """
+        Dot-stuffing state does not leak from one message into the next:
+        a body starting with C{"."} after a previous transfer finished
+        mid-line is still stuffed.
+        """
+        client = smtp.SMTPClient(b"localhost")
+        transport = StringTransport()
+        client.makeConnection(transport)
+        wire = self._transformChunks(client, [b"abc\n", b"."])
+        self.assertEqual(wire, b"abc\r\n..")
+        client.finishedFileTransfer(b".")
+        self.assertEqual(client.transformChunk(b".new\n"), b"..new\r\n")
+
+    def test_smtpStateDataDotStuffingAtChunkBoundary(self):
+        """
+        Sending a message via L{SMTPClient.smtpState_data} (the
+        L{FileSender} path) dot-stuffs a C{"."} line at a chunk boundary
+        and sends exactly one terminating C{"."} line.
+        """
+        client = smtp.SMTPClient(b"localhost")
+        transport = StringTransport()
+        client.makeConnection(transport)
+        size = basic.FileSender.CHUNK_SIZE
+        msg = b"x" * (size - 1) + b"\n" + b".\n" + b"more body\n"
+        client.getMailData = lambda: BytesIO(msg)
+        client.smtpState_data(354, b"")
+        while transport.producer is not None:
+            transport.producer.resumeProducing()
+        wire = transport.value()
+        self.assertNotIn(b"\r\n.\r\nmore body", wire)
+        self.assertIn(b"\r\n..\r\nmore body\r\n.\r\n", wire)
+
 
 class DummySMTPMessage:
     def __init__(self, protocol, users):

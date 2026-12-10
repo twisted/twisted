@@ -24,7 +24,7 @@ import twisted.mail.protocols
 from twisted import cred, internet, mail
 from twisted.cred.credentials import IUsernameHashedPassword
 from twisted.internet import defer
-from twisted.internet.testing import LineSendingProtocol
+from twisted.internet.testing import LineSendingProtocol, StringTransport
 from twisted.mail import pop3
 from twisted.protocols import loopback
 from twisted.python import failure
@@ -1560,6 +1560,134 @@ class ValueErrorAsyncDeferredCommandTests(ValueErrorCommandTests):
             d, a = self.pop3Server.mbox.waiting.pop()
             d.callback(a)
         ValueErrorCommandTests._flush(self)
+
+
+class POP3TransformChunkTests(unittest.TestCase):
+    """
+    Tests for L{pop3.POP3.transformChunk} dot-stuffing across the chunks
+    delivered by L{FileSender}.
+    """
+
+    def _transformChunks(self, protocol, chunks):
+        """
+        Feed each chunk in C{chunks} through
+        C{protocol.transformChunk} and return the concatenated result,
+        mirroring how L{FileSender} delivers a message one chunk at a
+        time.
+        """
+        return b"".join(protocol.transformChunk(chunk) for chunk in chunks)
+
+    def test_dotStuffingAtChunkBoundary(self):
+        """
+        A line containing only C{"."} which starts exactly at a
+        L{FileSender.CHUNK_SIZE} chunk boundary is dot-stuffed.
+        """
+        from twisted.protocols.basic import FileSender
+
+        protocol = pop3.POP3()
+        size = FileSender.CHUNK_SIZE
+        msg = b"x" * (size - 1) + b"\n" + b".\n" + b"more body\n"
+        chunks = [msg[i : i + size] for i in range(0, len(msg), size)]
+        wire = self._transformChunks(protocol, chunks)
+        self.assertNotIn(b"\r\n.\r\n", wire)
+        self.assertIn(b"\r\n..\r\n", wire)
+
+    def test_dotStuffingAcrossSmallChunks(self):
+        """
+        Dot-stuffing works when chunk boundaries fall immediately after
+        a newline, on the newline itself, between the newline and the
+        C{"."}, or between every byte.
+        """
+        expected = b"ab\r\n..\r\ncd\r\n"
+        chunkings = [
+            [b"ab\n", b".\ncd\n"],
+            [b"ab", b"\n", b".\ncd\n"],
+            [b"ab\n.", b"\ncd\n"],
+            [b"a", b"b", b"\n", b".", b"\n", b"c", b"d", b"\n"],
+        ]
+        for chunks in chunkings:
+            protocol = pop3.POP3()
+            self.assertEqual(
+                self._transformChunks(protocol, chunks), expected, chunks
+            )
+
+    def test_dotStuffingAtStartOfMessage(self):
+        """
+        A C{"."} at the very start of the message, or right after a
+        leading newline delivered in an earlier chunk, is dot-stuffed.
+        """
+        protocol = pop3.POP3()
+        self.assertEqual(protocol.transformChunk(b".first\n"), b"..first\r\n")
+        protocol = pop3.POP3()
+        wire = self._transformChunks(protocol, [b"\n", b".rest\n"])
+        self.assertEqual(wire, b"\r\n..rest\r\n")
+        # An empty chunk neither emits anything nor disturbs the state.
+        protocol = pop3.POP3()
+        wire = self._transformChunks(protocol, [b"ab\n", b"", b".\n"])
+        self.assertEqual(wire, b"ab\r\n..\r\n")
+
+    def test_noDotStuffingMidLineAcrossChunks(self):
+        """
+        A C{"."} which does not start a line is not stuffed, even when a
+        chunk boundary falls just before or just after it.
+        """
+        chunkings = [[b"a.", b"b\nx\n"], [b"a", b".b\nx\n"], [b"a.b\nx\n"]]
+        for chunks in chunkings:
+            protocol = pop3.POP3()
+            self.assertEqual(
+                self._transformChunks(protocol, chunks), b"a.b\r\nx\r\n", chunks
+            )
+
+    def test_dotStuffingStateResetAfterTransfer(self):
+        """
+        Dot-stuffing state does not leak from one message into the next:
+        a message starting with C{"."} after a previous transfer
+        finished mid-line is still stuffed.
+        """
+        protocol = pop3.POP3()
+        protocol.transport = StringTransport()
+        wire = self._transformChunks(protocol, [b"abc\n", b"."])
+        self.assertEqual(wire, b"abc\r\n..")
+        protocol.finishedFileTransfer(b".")
+        self.assertEqual(protocol.transformChunk(b".new\n"), b"..new\r\n")
+
+    def test_retrDotStuffingAtChunkBoundary(self):
+        """
+        Retrieving a message whose C{"."} line starts exactly at a
+        L{FileSender.CHUNK_SIZE} boundary dot-stuffs the line, so the
+        client sees exactly one terminating C{"."} line.
+        """
+        from twisted.protocols.basic import FileSender
+
+        size = FileSender.CHUNK_SIZE
+        payload = b"x" * (size - 1) + b"\n" + b".\n" + b"more body\n"
+        mailbox = DummyMailbox(ValueError)
+        mailbox.messages = [payload]
+
+        class BoundaryPOP3(DummyPOP3):
+            def authenticateUserAPOP(self, user, digest):
+                return pop3.IMailbox, mailbox, lambda: None
+
+        server = BoundaryPOP3()
+        client = LineSendingProtocol([b"APOP moshez dummy", b"RETR 1", b"QUIT"])
+        d = loopback.loopbackAsync(server, client)
+
+        def check(ignored):
+            self.assertEqual(
+                client.response,
+                [
+                    b"+OK <moshez>",
+                    b"+OK Authentication succeeded",
+                    b"+OK %d" % len(payload),
+                    b"x" * (size - 1),
+                    b"..",
+                    b"more body",
+                    b".",
+                    b"+OK ",
+                ],
+            )
+
+        return d.addCallback(check)
 
 
 class POP3MiscTests(unittest.SynchronousTestCase):
