@@ -335,6 +335,26 @@ class WebSocketTests(SynchronousTestCase):
         pump.flush()
         self.failureResultOf(connected, ConnectionRejected)
 
+    def test_connectionLostDuringHandshake(self) -> None:
+        """
+        If the connection is lost after the TCP connection succeeds but
+        before the server sends an HTTP response, the Deferred returned
+        from L{WebSocketClientEndpoint.connect} fails with the
+        connection-lost reason instead of never firing.
+        """
+        fixture = WebSocketFixture.new(MyClientFactory())
+        connected = Deferred.fromCoroutine(fixture.connect("http://localhost/slow"))
+        pump = fixture.complete(greet=False)
+        self.assertNoResult(connected)
+        # Deliver the client's handshake request to the server, but
+        # withhold its (slow) response and drop the connection instead.
+        pump.flush()
+        self.assertNoResult(connected)
+        pump.serverIO.loseConnection()
+        pump.flush()
+        failure = self.failureResultOf(connected, ConnectionDone)
+        self.assertEqual(failure.value.args, ("Connection done",))
+
     def test_connectionRefusedSlow(self) -> None:
         """
         When the client connection is refused by an asynchronous HTTP response,

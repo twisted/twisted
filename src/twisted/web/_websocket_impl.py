@@ -298,6 +298,7 @@ class WebSocketClientEndpoint:
                     WSConnection(ConnectionType.CLIENT),
                     clientBootstrap,
                     protocolFactory.buildProtocol(self.url),
+                    _isClient=True,
                 )
             )
         )
@@ -334,6 +335,7 @@ class _WebSocketWireProtocol(Generic[_WSP]):
     _wsconn: WSConnection | Connection
     _bootstrap: _Bootstrap
     _wsp: _WSP
+    _isClient: bool = False
 
     factory: ProtocolFactory[_WebSocketWireProtocol[_WSP]] = field(init=False)
 
@@ -366,6 +368,11 @@ class _WebSocketWireProtocol(Generic[_WSP]):
         if self._rejectResponse is not None:
             self._rejectResponse._bodyDataFinished(reason)
             self._rejectResponse = None
+        if self._isClient:
+            done = getattr(self, "_done", None)
+            if done is not None:
+                del self._done
+                done.errback(reason)
 
     # Implementation of WebSocketTransport
     def sendTextMessage(self, text: str) -> None:

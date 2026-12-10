@@ -1,0 +1,1 @@
+twisted.web.websocket.WebSocketClientEndpoint.connect() now fails with the connectionLost reason instead of hanging forever when the connection is lost before the HTTP handshake response arrives.
