@@ -1607,9 +1607,7 @@ class POP3TransformChunkTests(unittest.TestCase):
         ]
         for chunks in chunkings:
             protocol = pop3.POP3()
-            self.assertEqual(
-                self._transformChunks(protocol, chunks), expected, chunks
-            )
+            self.assertEqual(self._transformChunks(protocol, chunks), expected, chunks)
 
     def test_dotStuffingAtStartOfMessage(self):
         """
