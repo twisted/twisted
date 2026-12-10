@@ -1888,6 +1888,48 @@ class DTPTests(TestCase):
         dtpInstance.dataReceived(b"world")
         self.assertEqual(b"".join(written), b"hello world")
 
+    def test_closeTransportBeforeConsumerClosesTransport(self):
+        """
+        Closing a pre-consumer DTP (the RETR/STOR error paths) closes its
+        transport, even though it is still paused for want of a consumer.
+        Nothing else would close it, leaking the data connection.
+        """
+        dtpInstance = self.factory.buildProtocol(None)
+        self.transport.protocol = dtpInstance
+        dtpInstance.makeConnection(self.transport)
+        self.assertEqual(self.transport.producerState, "paused")
+
+        dtpInstance._closeTransport()
+        self.assertFalse(self.transport.connected)
+
+    def test_unregisterConsumerOnConnectionLostClosesTransport(self):
+        """
+        When the data connection is lost mid-transfer, unregistering the
+        consumer also closes the transport, so no paused data connection
+        is left registered with the reactor.
+        """
+        dtpInstance = self.factory.buildProtocol(None)
+        self.transport.protocol = dtpInstance
+        dtpInstance.makeConnection(self.transport)
+
+        class Consumer:
+            def registerProducer(self, producer, streaming):
+                self.producer = producer
+
+            def unregisterProducer(self):
+                pass
+
+            def write(self, data):
+                pass
+
+        d = dtpInstance.registerConsumer(Consumer())
+        results = []
+        d.addCallback(results.append)
+
+        dtpInstance.connectionLost(failure.Failure(Exception("gone")))
+        self.assertEqual(len(results), 1)
+        self.assertFalse(self.transport.connected)
+
 
 # -- Client Tests -----------------------------------------------------------
 

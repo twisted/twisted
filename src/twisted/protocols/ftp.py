@@ -560,10 +560,25 @@ class DTP(protocol.Protocol):
         else:
             self._buffer.append(bytes)
 
+    def _closeTransport(self):
+        """
+        Close the data transport, if there is one.
+
+        Used on transfer error paths where no consumer was (or will be)
+        registered: nothing else closes a pre-consumer DTP, and the
+        transport stays paused (see L{connectionMade}), so the peer's
+        close never delivers EOF. On some reactors (IOCP) a paused
+        transport still counts as a live selectable, which leaks the
+        connection -- e.g. trial's dirty-reactor check reports it.
+        """
+        if self.transport is not None:
+            self.transport.loseConnection()
+
     def _unregConsumer(self, ignored):
         self._cons.unregisterProducer()
         self._cons = None
         del self._onConnLost
+        self._closeTransport()
         return ignored
 
     def registerConsumer(self, cons):
@@ -1392,6 +1407,7 @@ class FTP(basic.LineReceiver, policies.TimeoutMixin):
         def ebSent(err):
             log.msg("Unexpected error attempting to transmit file to client:")
             log.err(err)
+            self._closeDTP()
             if err.check(FTPCmdError):
                 return err
             return (CNX_CLOSED_TXFR_ABORTED,)
@@ -1413,6 +1429,7 @@ class FTP(basic.LineReceiver, policies.TimeoutMixin):
             ):
                 log.msg("Unexpected error attempting to open file for " "transmission:")
                 log.err(err)
+            self._closeDTP()
             if err.check(FTPCmdError):
                 return (err.value.errorCode, "/".join(newsegs))
             return (FILE_NOT_FOUND, "/".join(newsegs))
@@ -1473,8 +1490,10 @@ class FTP(basic.LineReceiver, policies.TimeoutMixin):
             For all other, return a file not found error.
             """
             if isinstance(err.value, FTPCmdError):
+                self._closeDTP()
                 return (err.value.errorCode, "/".join(newsegs))
             log.err(err, "Unexpected error received while opening file:")
+            self._closeDTP()
             return (FILE_NOT_FOUND, "/".join(newsegs))
 
         def cbConsumer(cons):
@@ -1509,6 +1528,7 @@ class FTP(basic.LineReceiver, policies.TimeoutMixin):
             transfer.
             """
             log.err(err, "Unexpected error received during transfer:")
+            self._closeDTP()
             if err.check(FTPCmdError):
                 return err
             return (CNX_CLOSED_TXFR_ABORTED,)
@@ -1707,6 +1727,25 @@ class FTP(basic.LineReceiver, policies.TimeoutMixin):
         self.transport.loseConnection()
         self.disconnected = True
 
+    def _closeDTP(self):
+        """
+        Close the current data transport, if any.
+
+        Tolerates a placeholder ``dtpInstance`` (as used by some tests
+        before a data connection exists): such an instance has neither
+        ``_closeTransport`` nor a ``transport`` to close.
+        """
+        dtpInstance = self.dtpInstance
+        if dtpInstance is None:
+            return
+        close = getattr(dtpInstance, "_closeTransport", None)
+        if close is not None:
+            close()
+            return
+        transport = getattr(dtpInstance, "transport", None)
+        if transport is not None:
+            transport.loseConnection()
+
     def cleanupDTP(self):
         """
         Call when DTP connection exits
@@ -1729,6 +1768,7 @@ class FTP(basic.LineReceiver, policies.TimeoutMixin):
         self.dtpFactory = None
 
         if self.dtpInstance is not None:
+            self._closeDTP()
             self.dtpInstance = None
 
 
