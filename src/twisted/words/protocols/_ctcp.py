@@ -80,7 +80,7 @@ def ctcpDequote(s: str) -> str:
     return xEscape_re.sub(sub, s)
 
 
-def ctcpStringify(messages: list[tuple[str, None | str | list[str]]]) -> str:
+def ctcpStringify(messages: list[tuple[str, None | str | list[object]]]) -> str:
     """
     @type messages: a list of extended messages.  An extended message is a
         (tag, data) tuple, where 'data' may be L{None}, a string, or a list of

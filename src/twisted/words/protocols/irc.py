@@ -48,6 +48,8 @@ import time
 import traceback
 from collections.abc import Callable
 from functools import reduce
+from types import TracebackType
+from typing import IO
 
 from twisted.internet import protocol, reactor, task
 from twisted.protocols import basic
@@ -2039,7 +2041,7 @@ class IRCClient(basic.LineReceiver):
         """
         self.ctcpMakeQuery(channel, [("ACTION", action)])
 
-    _pings = None
+    _pings: dict[tuple[str, str | None], float] | None = None
     _MAX_PINGRING = 12
 
     def ping(self, user, text=None):
@@ -2065,7 +2067,7 @@ class IRCClient(basic.LineReceiver):
             for i in range(excess):
                 del self._pings[byValue[i][1]]
 
-    def dccSend(self, user, file):
+    def dccSend(self, user: str, file: IO[bytes]) -> None:
         """
         This is supposed to send a user a file directly.  This generally
         doesn't work on any client, and this method is included only for
@@ -2079,7 +2081,7 @@ class IRCClient(basic.LineReceiver):
             "(and stop accepting once we've made a single connection.)"
         )
 
-    def dccResume(self, user, fileName, port, resumePos):
+    def dccResume(self, user: str, fileName: str, port: int, resumePos: int) -> None:
         """
         Send a DCC RESUME request to another user.
         """
@@ -2564,7 +2566,7 @@ class IRCClient(basic.LineReceiver):
         try:
             port = int(portStr)
         except ValueError:
-            raise IRCBadMessage(f"Indecipherable port {port!r}")
+            raise IRCBadMessage(f"Indecipherable port {portStr!r}")
 
         size = -1
         if len(dataList) >= 4:
@@ -2614,7 +2616,7 @@ class IRCClient(basic.LineReceiver):
         try:
             port = int(portStr)
         except ValueError:
-            raise IRCBadMessage(f"Indecipherable port {port!r}")
+            raise IRCBadMessage(f"Indecipherable port {portStr!r}")
 
         self.dccDoChat(user, channel, address, port, dataList)
 
@@ -2713,7 +2715,9 @@ class IRCClient(basic.LineReceiver):
 
     ### client CTCP query commands
 
-    def ctcpMakeQuery(self, user, messages):
+    def ctcpMakeQuery(
+        self, user: str, messages: list[tuple[str, str | list[object] | None]]
+    ) -> None:
         """
         Send one or more C{extended messages} as a CTCP query.
 
@@ -2725,18 +2729,25 @@ class IRCClient(basic.LineReceiver):
     ### Receiving a response to a CTCP query (presumably to one we made)
     ### You may want to add methods here, or override UnknownReply.
 
-    def ctcpReply(self, user, channel, messages):
+    def ctcpReply(
+        self,
+        user: str,
+        channel: str,
+        messages: list[tuple[str, str | None]],
+    ) -> None:
         """
         Dispatch method for any CTCP replies received.
         """
         for m in messages:
-            method = getattr(self, "ctcpReply_%s" % m[0], None)
+            method: Callable[[str, str, str | None], None] | None = getattr(
+                self, "ctcpReply_%s" % m[0], None
+            )
             if method:
                 method(user, channel, m[1])
             else:
                 self.ctcpUnknownReply(user, channel, m[0], m[1])
 
-    def ctcpReply_PING(self, user, channel, data):
+    def ctcpReply_PING(self, user: str, channel: str, data: str | None) -> None:
         nick = user.split("!", 1)[0]
         if (not self._pings) or ((nick, data) not in self._pings):
             raise IRCBadMessage(f"Bogus PING response from {user}: {data}")
@@ -2744,21 +2755,19 @@ class IRCClient(basic.LineReceiver):
         t0 = self._pings[(nick, data)]
         self.pong(user, time.time() - t0)
 
-    def ctcpUnknownReply(self, user, channel, tag, data):
+    def ctcpUnknownReply(
+        self, user: str, channel: str, tag: str, data: str | None
+    ) -> None:
         """
         Called when a fitting ctcpReply_ method is not found.
 
         @param user: The hostmask of the user.
-        @type user: L{bytes}
 
         @param channel: The name of the IRC channel.
-        @type channel: L{bytes}
 
         @param tag: The CTCP request tag for which no fitting method is found.
-        @type tag: L{bytes}
 
         @param data: The CTCP message.
-        @type data: L{bytes}
         """
         # FIXME:7560:
         # Add code for handling arbitrary queries and not treat them as
@@ -2769,7 +2778,9 @@ class IRCClient(basic.LineReceiver):
     ### Error handlers
     ### You may override these with something more appropriate to your UI.
 
-    def badMessage(self, line, excType, excValue, tb):
+    def badMessage(
+        self, line: str, excType: type, excValue: BaseException, tb: TracebackType
+    ) -> None:
         """
         When I get a message that's so broken I can't use it.
 
