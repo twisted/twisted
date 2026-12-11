@@ -2535,13 +2535,15 @@ class IRCClient(basic.LineReceiver):
 
         if not data:
             return
-        dcctype = data.split(None, 1)[0].upper()
-        handler = getattr(self, "dcc_" + dcctype, None)
+        dcctype, *handlerData = data.split(None, 1)
+        dcctype = dcctype.upper()
+        handler: Callable[[str, str, str], None] | None = getattr(
+            self, "dcc_" + dcctype, None
+        )
         if handler:
             if self.dcc_sessions is None:
                 self.dcc_sessions = []
-            data = data[len(dcctype) + 1 :]
-            handler(user, channel, data)
+            handler(user, channel, "" if not handlerData else handlerData[0])
         else:
             nick = user.split("!")[0]
             self.ctcpMakeReply(
@@ -2550,70 +2552,71 @@ class IRCClient(basic.LineReceiver):
             )
             self.quirkyMessage(f"{user} offered unknown DCC type {dcctype}")
 
-    def dcc_SEND(self, user, channel, data):
+    def dcc_SEND(self, user: str, channel: str, data: str) -> None:
         # Use shlex.split for those who send files with spaces in the names.
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC SEND request: {data!r}")
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC SEND request: {dataList!r}")
 
-        (filename, address, port) = data[:3]
+        (filename, address, portStr) = dataList[:3]
 
         address = dccParseAddress(address)
         try:
-            port = int(port)
+            port = int(portStr)
         except ValueError:
             raise IRCBadMessage(f"Indecipherable port {port!r}")
 
         size = -1
-        if len(data) >= 4:
+        if len(dataList) >= 4:
             try:
-                size = int(data[3])
+                size = int(dataList[3])
             except ValueError:
                 pass
 
-        # XXX Should we bother passing this data?
-        self.dccDoSend(user, address, port, filename, size, data)
+        # XXX Should we bother passing this dataList?
+        self.dccDoSend(user, address, port, filename, size, dataList)
 
-    def dcc_ACCEPT(self, user, channel, data):
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC SEND ACCEPT request: {data!r}")
-        (filename, port, resumePos) = data[:3]
+    def dcc_ACCEPT(self, user: str, channel: str, data: str) -> None:
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC SEND ACCEPT request: {dataList!r}")
+        (filename, portStr, resumePosStr) = dataList[:3]
         try:
-            port = int(port)
-            resumePos = int(resumePos)
+            port = int(portStr)
+            resumePos = int(resumePosStr)
         except ValueError:
+            # XXX log something?
             return
 
         self.dccDoAcceptResume(user, filename, port, resumePos)
 
-    def dcc_RESUME(self, user, channel, data):
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC SEND RESUME request: {data!r}")
-        (filename, port, resumePos) = data[:3]
+    def dcc_RESUME(self, user: str, channel: str, data: str) -> None:
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC SEND RESUME request: {dataList!r}")
+        (filename, portStr, resumePosStr) = dataList[:3]
         try:
-            port = int(port)
-            resumePos = int(resumePos)
+            port = int(portStr)
+            resumePos = int(resumePosStr)
         except ValueError:
             return
 
         self.dccDoResume(user, filename, port, resumePos)
 
-    def dcc_CHAT(self, user, channel, data):
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC CHAT request: {data!r}")
+    def dcc_CHAT(self, user: str, channel: str, data: str) -> None:
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC CHAT request: {dataList!r}")
 
-        (filename, address, port) = data[:3]
+        (filename, address, portStr) = dataList[:3]
 
         address = dccParseAddress(address)
         try:
-            port = int(port)
+            port = int(portStr)
         except ValueError:
             raise IRCBadMessage(f"Indecipherable port {port!r}")
 
-        self.dccDoChat(user, channel, address, port, data)
+        self.dccDoChat(user, channel, address, port, dataList)
 
     ### The dccDo methods are the slightly higher-level siblings of
     ### common dcc_ methods; the arguments have been parsed for them.
@@ -2812,10 +2815,8 @@ class IRCClient(basic.LineReceiver):
         data = data.replace(b"\r", b"")
         basic.LineReceiver.dataReceived(self, data)
 
-    def lineReceived(self, line: bytes) -> None:
-        if isinstance(line, bytes):
-            lineStr = line.decode("utf-8")
-
+    def lineReceived(self, line: bytes | str) -> None:
+        lineStr = line.decode("utf-8") if isinstance(line, bytes) else line
         lineStr = lowDequote(lineStr)
         try:
             prefix, command, params = parsemsg(lineStr)
