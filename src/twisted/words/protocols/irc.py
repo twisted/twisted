@@ -46,6 +46,7 @@ import sys
 import textwrap
 import time
 import traceback
+from collections.abc import Callable
 from functools import reduce
 
 from twisted.internet import protocol, reactor, task
@@ -1301,11 +1302,9 @@ class IRCClient(basic.LineReceiver):
         the user (and never should be set by the client)."
     @ivar fingerReply: Sent in reply to a C{FINGER} CTCP query.  If L{None}, no
         FINGER reply will be sent.
-    @type fingerReply: Callable or String
 
     @ivar versionName: CTCP VERSION reply, client name.  If L{None}, no VERSION
         reply will be sent.
-    @type versionName: C{str}, or None.
     @ivar versionNum: CTCP VERSION reply, client version.
     @type versionNum: C{str}, or None.
     @ivar versionEnv: CTCP VERSION reply, environment the client is running in.
@@ -1363,10 +1362,10 @@ class IRCClient(basic.LineReceiver):
     username = None
     ### Responses to various CTCP queries.
 
-    userinfo = None
+    userinfo: str | None = None
     # fingerReply is a callable returning a string, or a str()able object.
-    fingerReply = None
-    versionName = None
+    fingerReply: Callable[[], str] | str | None = None
+    versionName: str | None = None
     versionNum = None
     versionEnv = None
 
@@ -2379,7 +2378,12 @@ class IRCClient(basic.LineReceiver):
     ### Receiving a CTCP query from another party
     ### It is safe to leave these alone.
 
-    def ctcpQuery(self, user, channel, messages):
+    def ctcpQuery(
+        self,
+        user: str,
+        channel: str,
+        messages: list[tuple[str, str | None]],
+    ) -> None:
         """
         Dispatch method for any CTCP queries received.
 
@@ -2396,7 +2400,9 @@ class IRCClient(basic.LineReceiver):
                     self.ctcpUnknownQuery(user, channel, tag, data)
             seen.add(tag)
 
-    def ctcpUnknownQuery(self, user, channel, tag, data):
+    def ctcpUnknownQuery(
+        self, user: str, channel: str, tag: str, data: str | None
+    ) -> None:
         """
         Fallback handler for unrecognized CTCP queries.
 
@@ -2405,14 +2411,14 @@ class IRCClient(basic.LineReceiver):
         """
         log.msg(f"Unknown CTCP query from {user!r}: {tag!r} {data!r}")
 
-    def ctcpQuery_ACTION(self, user, channel, data):
+    def ctcpQuery_ACTION(self, user: str, channel: str, data: str | None) -> None:
         self.action(user, channel, data)
 
-    def ctcpQuery_PING(self, user, channel, data):
+    def ctcpQuery_PING(self, user: str, channel: str, data: str | None) -> None:
         nick = user.split("!")[0]
         self.ctcpMakeReply(nick, [("PING", data)])
 
-    def ctcpQuery_FINGER(self, user, channel, data):
+    def ctcpQuery_FINGER(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a FINGER query?")
         if not self.fingerReply:
@@ -2426,7 +2432,7 @@ class IRCClient(basic.LineReceiver):
         nick = user.split("!")[0]
         self.ctcpMakeReply(nick, [("FINGER", reply)])
 
-    def ctcpQuery_VERSION(self, user, channel, data):
+    def ctcpQuery_VERSION(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a VERSION query?")
 
@@ -2447,7 +2453,7 @@ class IRCClient(basic.LineReceiver):
                 ],
             )
 
-    def ctcpQuery_SOURCE(self, user, channel, data):
+    def ctcpQuery_SOURCE(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a SOURCE query?")
         if self.sourceURL:
@@ -2458,14 +2464,14 @@ class IRCClient(basic.LineReceiver):
             # of bringing it into the 21st century by sending a URL instead.
             self.ctcpMakeReply(nick, [("SOURCE", self.sourceURL), ("SOURCE", None)])
 
-    def ctcpQuery_USERINFO(self, user, channel, data):
+    def ctcpQuery_USERINFO(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a USERINFO query?")
         if self.userinfo:
             nick = user.split("!")[0]
             self.ctcpMakeReply(nick, [("USERINFO", self.userinfo)])
 
-    def ctcpQuery_CLIENTINFO(self, user, channel, data):
+    def ctcpQuery_CLIENTINFO(self, user: str, channel: str, data: str | None) -> None:
         """
         A master index of what CTCP tags this client knows.
 
@@ -2499,13 +2505,13 @@ class IRCClient(basic.LineReceiver):
             doc = getattr(method, "__doc__", "")
             self.ctcpMakeReply(nick, [("CLIENTINFO", doc)])
 
-    def ctcpQuery_ERRMSG(self, user, channel, data):
+    def ctcpQuery_ERRMSG(self, user: str, channel: str, data: str | None) -> None:
         # Yeah, this seems strange, but that's what the spec says to do
         # when faced with an ERRMSG query (not a reply).
         nick = user.split("!")[0]
         self.ctcpMakeReply(nick, [("ERRMSG", "%s :No error has occurred." % data)])
 
-    def ctcpQuery_TIME(self, user, channel, data):
+    def ctcpQuery_TIME(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a TIME query?")
         nick = user.split("!")[0]
@@ -2513,7 +2519,7 @@ class IRCClient(basic.LineReceiver):
             nick, [("TIME", ":%s" % time.asctime(time.localtime(time.time())))]
         )
 
-    def ctcpQuery_DCC(self, user, channel, data):
+    def ctcpQuery_DCC(self, user: str, channel: str, data: str | None) -> None:
         """
         Initiate a Direct Client Connection
 
