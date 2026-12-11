@@ -1,3 +1,4 @@
+# -*- test-case-name: twisted.words.test.test_irc.CTCPTests -*-
 # CTCP constants and helper functions
 
 import re
@@ -42,11 +43,11 @@ def ctcpExtract(message: str) -> _CTCPMessage:
             normal_messages.append(messages.pop(0))
         odd = not odd
 
-    extended_messages[:] = list(filter(None, extended_messages))
-    normal_messages[:] = list(filter(None, normal_messages))
+    # XXX this quoting and preparation has no tests
+    extended_prepare[:] = list(filter(None, extended_prepare))
+    extended_prepare[:] = list(map(ctcpDequote, extended_prepare))
 
-    # XXX what was this trying to do!?
-    # extended_messages[:] = list(map(ctcpDequote, extended_messages))
+    normal_messages[:] = list(filter(None, normal_messages))
 
     for i in range(len(extended_prepare)):
         m = extended_prepare[i].split(SPC, 1)
