@@ -2487,7 +2487,7 @@ class DccTests(IRCTestCase):
         )
         self.assertEqual(str(result), "malformed DCC SEND request: ['foo']")
 
-    def test_dccSendIndecipherableAddress(self):
+    def test_dccSendIndecipherableAddress(self) -> None:
         """
         L{irc.IRCClient.dcc_SEND} raises L{irc.IRCBadMessage} when it is passed
         a query string that doesn't contain a valid address.
@@ -2841,7 +2841,7 @@ class DccDescribeTests(IRCTestCase):
     Tests for L{dccDescribe}.
     """
 
-    def test_address(self):
+    def test_address(self) -> None:
         """
         L{irc.dccDescribe} supports long IP addresses.
         """
@@ -2854,22 +2854,21 @@ class DccFileReceiveTests(IRCTestCase):
     Tests for L{DccFileReceive}.
     """
 
-    def makeConnectedDccFileReceive(self, filename, resumeOffset=0, overwrite=None):
+    def makeConnectedDccFileReceive(
+        self, filename: str, resumeOffset: int = 0, overwrite: bool = False
+    ) -> irc.DccFileReceive:
         """
         Factory helper that returns a L{DccFileReceive} instance
         for a specific test case.
 
         @param filename: Path to the local file where received data is stored.
-        @type filename: L{str}
 
         @param resumeOffset: An integer representing the amount of bytes from
             where the transfer of data should be resumed.
-        @type resumeOffset: L{int}
 
         @param overwrite: A boolean specifying whether the file to write to
             should be overwritten by calling L{DccFileReceive.set_overwrite}
             or not.
-        @type overwrite: L{bool}
 
         @return: An instance of L{DccFileReceive}.
         @rtype: L{DccFileReceive}
@@ -2923,7 +2922,7 @@ class DccFileReceiveTests(IRCTestCase):
 
         self.assertEqual(fp.getContent(), b"Twisted is cool!")
 
-    def test_setOverwrite(self):
+    def test_setOverwrite(self) -> None:
         """
         When local file already exists it can be overwritten using the
         L{DccFileReceive.set_overwrite} method.

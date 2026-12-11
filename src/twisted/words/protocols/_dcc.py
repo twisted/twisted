@@ -1,3 +1,4 @@
+# -*- test-case-name: twisted.words.test.test_irc.DccFileReceiveTests,twisted.words.test.test_irc.DccDescribeTests,twisted.words.test.test_irc.DccChatFactoryTests,twisted.words.test.test_irc.DccTests -*- # noqa:E501
 """
 An attempt to implement the non-standard DCC extension to the IRC protocol.
 
@@ -265,7 +266,7 @@ class DccChatFactory(ClientFactory[DccChat]):
         sessions.remove(self)
 
 
-def dccDescribe(data: bytes) -> str:
+def dccDescribe(data: str) -> str:
     """
     Given the data chunk from a DCC query, return a descriptive string.
 
@@ -276,12 +277,12 @@ def dccDescribe(data: bytes) -> str:
 
     splitData = data.split()
     if len(splitData) < 4:
-        return data.decode("charmap")
+        return data
 
-    (dcctype, arg, addrBytes, port) = splitData[:4]
+    (dcctype, arg, address, port) = splitData[:4]
 
-    address = dccParseAddress(addrBytes)
-    if dcctype == b"SEND":
+    address = dccParseAddress(address)
+    if dcctype == "SEND":
         filename = arg
 
         size_txt = ""
@@ -292,16 +293,11 @@ def dccDescribe(data: bytes) -> str:
             except ValueError:
                 pass
 
-        dcc_text = "SEND for file '{!r}'{!r} at host {!r}, port {!r}".format(
-            filename,
-            size_txt,
-            address,
-            port,
+        dcc_text = (
+            f"SEND for file '{filename!r}'{size_txt!r} at host {address!r}, port {port}"
         )
-    elif dcctype == b"CHAT":
-        dcc_text = f"CHAT for host {address}, port {port!r}"
-    else:
-        dcc_text = repr(data)
+    elif dcctype == "CHAT":
+        dcc_text = f"CHAT for host {address}, port {port}"
 
     return dcc_text
 
@@ -338,19 +334,19 @@ class DccFileReceive(DccFileReceiveBasic):
         index 0 of L{queryData}.
     """
 
-    filename: bytes = b"dcc"
+    filename: str = "dcc"
     fileSize: int = -1
-    destDir: bytes = b"."
+    destDir: str = "."
     overwrite: int | bool = 0
     fromUser: bytes | None = None
     queryData: _QueryData | None = None
 
     def __init__(
         self,
-        filename: bytes,
+        filename: str,
         fileSize: int = -1,
         queryData: _QueryData | None = None,
-        destDir: bytes = b".",
+        destDir: str = ".",
         resumeOffset: int = 0,
     ) -> None:
         DccFileReceiveBasic.__init__(self, resumeOffset=resumeOffset)
@@ -363,7 +359,7 @@ class DccFileReceive(DccFileReceiveBasic):
             self.queryData = queryData
             self.fromUser = self.queryData[0]
 
-    def set_directory(self, directory: bytes) -> None:
+    def set_directory(self, directory: str) -> None:
         """
         Set the directory where the downloaded file will be placed.
 
@@ -374,7 +370,7 @@ class DccFileReceive(DccFileReceiveBasic):
         """
         self.destDir = directory
 
-    def set_filename(self, filename: bytes) -> None:
+    def set_filename(self, filename: str) -> None:
         """
         Change the name of the file being transferred.
 
@@ -477,7 +473,7 @@ class DccFileReceive(DccFileReceiveBasic):
         return s
 
 
-def dccParseAddress(address: bytes) -> str:
+def dccParseAddress(address: str) -> str:
     """
     Parse a DCC address either from a hostname or dotted quad, or a decimal
     literal representing a 32-bit IPv4 address.
@@ -487,13 +483,16 @@ def dccParseAddress(address: bytes) -> str:
     information, specifically: “127.0.0.1 is represented as 2130706433 in this
     param”.
     """
-    if b"." in address:
-        return address.decode("charmap")
+    if "." in address:
+        return address
     else:
         try:
             addressInt = int(address)
         except ValueError:
-            return repr(address)
+            # circular dependency
+            from .irc import IRCBadMessage
+
+            raise IRCBadMessage(f"Indecipherable address {address!r}")
         else:
             addressTuple = (
                 (addressInt >> 24) & 0xFF,
