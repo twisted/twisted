@@ -8,6 +8,7 @@ Tests for L{twisted.words.protocols.irc}.
 import errno
 import operator
 import time
+from typing import TypeVar
 
 from twisted.internet import protocol, task
 from twisted.internet.testing import StringIOWithoutClosing, StringTransport
@@ -16,26 +17,38 @@ from twisted.trial.unittest import TestCase
 from twisted.words.protocols import irc
 from twisted.words.protocols.irc import IRCClient, attributes as A
 
+ComparableBuffer = TypeVar(
+    "ComparableBuffer", bound=bytes | str | list[bytes] | list[str]
+)
+
 
 class IRCTestCase(TestCase):
-    def assertEqualBufferValue(self, buf, val):
+    def assertEqualBufferValue(
+        self,
+        buf: bytes | list[bytes],
+        val: ComparableBuffer,
+    ) -> None:
         """
-        A buffer is always bytes, but sometimes
-        we need to compare it to a utf-8 unicode string
+        A buffer is always bytes, but sometimes we need to compare it to a
+        utf-8 unicode string
 
         @param buf: the buffer
-        @type buf: L{bytes} or L{unicode} or L{list}
-        @param val: the value to compare
-        @type val: L{bytes} or L{unicode} or L{list}
-        """
-        bufferValue = buf
-        if isinstance(val, str):
-            bufferValue = bufferValue.decode("utf-8")
 
-        if isinstance(bufferValue, list):
-            if isinstance(val[0], str):
-                bufferValue = [b.decode("utf8") for b in bufferValue]
-        self.assertEqual(bufferValue, val)
+        @param val: the value to compare
+        """
+        bufToCompare: object
+        if isinstance(val, bytes):
+            assert isinstance(buf, bytes)
+            bufToCompare = buf
+        elif isinstance(val, str):
+            assert isinstance(buf, bytes)
+            bufToCompare = buf.decode()
+        else:
+            assert isinstance(buf, list)
+            bufToCompare = (
+                [b.decode("utf8") for b in buf] if isinstance(val[0], str) else buf
+            )
+        self.assertEqual(bufToCompare, val)
 
 
 class ModeParsingTests(IRCTestCase):
