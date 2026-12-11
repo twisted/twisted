@@ -326,7 +326,9 @@ class _CommandDispatcherMixin:
         return method(commandName, *args)
 
 
-def parseModes(modes, params, paramModes=("", "")):
+def parseModes(
+    modes: str, params: list[str], paramModes: tuple[str, str] = ("", "")
+) -> tuple[list[tuple[str, str | None]], list[tuple[str, str | None]]]:
     """
     Parse an IRC mode string.
 
@@ -335,19 +337,16 @@ def parseModes(modes, params, paramModes=("", "")):
     is the mode character, and param is the parameter passed for that mode, or
     L{None} if no parameter is required.
 
-    @type modes: C{str}
     @param modes: Modes string to parse.
 
-    @type params: C{list}
     @param params: Parameters specified along with L{modes}.
 
-    @type paramModes: C{(str, str)}
-    @param paramModes: A pair of strings (C{(add, remove)}) that indicate which modes take
-        parameters when added or removed.
+    @param paramModes: A pair of strings (C{(add, remove)}) that indicate which
+        modes take parameters when added or removed.
 
     @returns: Two lists of mode changes, one for modes added and the other for
-        modes removed respectively, mode changes in each list are represented as
-        C{(mode, param)}.
+        modes removed respectively, mode changes in each list are represented
+        as C{(mode, param)}.
     """
     if len(modes) == 0:
         raise IRCBadModes("Empty mode string")
@@ -355,9 +354,12 @@ def parseModes(modes, params, paramModes=("", "")):
     if modes[0] not in "+-":
         raise IRCBadModes(f"Malformed modes string: {modes!r}")
 
-    changes = ([], [])
+    changes: tuple[list[tuple[str, str | None]], list[tuple[str, str | None]]] = (
+        [],
+        [],
+    )
 
-    direction = None
+    direction = 0
     count = -1
     for ch in modes:
         if ch in "+-":

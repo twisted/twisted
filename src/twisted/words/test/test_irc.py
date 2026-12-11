@@ -64,7 +64,7 @@ class ModeParsingTests(IRCTestCase):
         """
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "", [])
 
-    def test_emptyModeSequence(self):
+    def test_emptyModeSequence(self) -> None:
         """
         Parsing a mode string that contains an empty sequence (either a C{+} or
         C{-} followed directly by another C{+} or C{-}, or not followed by
