@@ -34,27 +34,37 @@ Test coverage needs to be better.
 <http://www.irchelp.org/irchelp/rfc/ctcpspec.html>}
 """
 
-import errno
+from __future__ import annotations
+
 import operator
-import os
 import random
 import re
 import shlex
 import socket
-import stat
 import string
-import struct
 import sys
 import textwrap
 import time
 import traceback
 from functools import reduce
-from os import path
+from typing import TYPE_CHECKING, TypedDict
 
 from twisted.internet import protocol, reactor, task
-from twisted.persisted import styles
 from twisted.protocols import basic
 from twisted.python import _textattributes, log, reflect
+
+if TYPE_CHECKING:
+    from ._dcc import (
+        DccChat,
+        DccChatFactory,
+        DccFileReceive,
+        DccFileReceiveBasic,
+        DccSendFactory,
+        DccSendProtocol,
+        dccDescribe,
+        dccParseAddress,
+        fileSize,
+    )
 
 __all__ = [
     "CHANNEL_PREFIXES",
@@ -1435,7 +1445,7 @@ class IRCClient(basic.LineReceiver):
     sourceURL = "http://twistedmatrix.com/downloads/"
 
     dcc_destdir = "."
-    dcc_sessions = None
+    dcc_sessions: list[DccChatFactory] | None = None
 
     # If this is false, no attempt will be made to identify
     # ourself to the server.
@@ -2941,514 +2951,6 @@ class IRCClient(basic.LineReceiver):
         return dct
 
 
-def dccParseAddress(address):
-    if "." in address:
-        pass
-    else:
-        try:
-            address = int(address)
-        except ValueError:
-            raise IRCBadMessage(f"Indecipherable address {address!r}")
-        else:
-            address = (
-                (address >> 24) & 0xFF,
-                (address >> 16) & 0xFF,
-                (address >> 8) & 0xFF,
-                address & 0xFF,
-            )
-            address = ".".join(map(str, address))
-    return address
-
-
-class DccFileReceiveBasic(protocol.Protocol, styles.Ephemeral):
-    """
-    Bare protocol to receive a Direct Client Connection SEND stream.
-
-    This does enough to keep the other guy talking, but you'll want to extend
-    my dataReceived method to *do* something with the data I get.
-
-    @ivar bytesReceived: An integer representing the number of bytes of data
-        received.
-    @type bytesReceived: L{int}
-    """
-
-    bytesReceived = 0
-
-    def __init__(self, resumeOffset=0):
-        """
-        @param resumeOffset: An integer representing the amount of bytes from
-            where the transfer of data should be resumed.
-        @type resumeOffset: L{int}
-        """
-        self.bytesReceived = resumeOffset
-        self.resume = resumeOffset != 0
-
-    def dataReceived(self, data):
-        """
-        See: L{protocol.Protocol.dataReceived}
-
-        Warning: This just acknowledges to the remote host that the data has
-        been received; it doesn't I{do} anything with the data, so you'll want
-        to override this.
-        """
-        self.bytesReceived = self.bytesReceived + len(data)
-        self.transport.write(struct.pack("!i", self.bytesReceived))
-
-
-class DccSendProtocol(protocol.Protocol, styles.Ephemeral):
-    """
-    Protocol for an outgoing Direct Client Connection SEND.
-
-    @ivar blocksize: An integer representing the size of an individual block of
-        data.
-    @type blocksize: L{int}
-
-    @ivar file: The file to be sent.  This can be either a file object or
-        simply the name of the file.
-    @type file: L{file} or L{bytes}
-
-    @ivar bytesSent: An integer representing the number of bytes sent.
-    @type bytesSent: L{int}
-
-    @ivar completed: An integer representing whether the transfer has been
-        completed or not.
-    @type completed: L{int}
-
-    @ivar connected: An integer representing whether the connection has been
-        established or not.
-    @type connected: L{int}
-    """
-
-    blocksize = 1024
-    file = None
-    bytesSent = 0
-    completed = 0
-    connected = 0
-
-    def __init__(self, file):
-        if type(file) is str:
-            self.file = open(file)
-
-    def connectionMade(self):
-        self.connected = 1
-        self.sendBlock()
-
-    def dataReceived(self, data):
-        # XXX: Do we need to check to see if len(data) != fmtsize?
-
-        bytesShesGot = struct.unpack("!I", data)
-        if bytesShesGot < self.bytesSent:
-            # Wait for her.
-            # XXX? Add some checks to see if we've stalled out?
-            return
-        elif bytesShesGot > self.bytesSent:
-            # self.transport.log("DCC SEND %s: She says she has %d bytes "
-            #                    "but I've only sent %d.  I'm stopping "
-            #                    "this screwy transfer."
-            #                    % (self.file,
-            #                       bytesShesGot, self.bytesSent))
-            self.transport.loseConnection()
-            return
-
-        self.sendBlock()
-
-    def sendBlock(self):
-        block = self.file.read(self.blocksize)
-        if block:
-            self.transport.write(block)
-            self.bytesSent = self.bytesSent + len(block)
-        else:
-            # Nothing more to send, transfer complete.
-            self.transport.loseConnection()
-            self.completed = 1
-
-    def connectionLost(self, reason):
-        self.connected = 0
-        if hasattr(self.file, "close"):
-            self.file.close()
-
-
-class DccSendFactory(protocol.Factory):
-    protocol = DccSendProtocol
-
-    def __init__(self, file):
-        self.file = file
-
-    def buildProtocol(self, connection):
-        p = self.protocol(self.file)
-        p.factory = self
-        return p
-
-
-def fileSize(file):
-    """
-    I'll try my damndest to determine the size of this file object.
-
-    @param file: The file object to determine the size of.
-    @type file: L{io.IOBase}
-
-    @rtype: L{int} or L{None}
-    @return: The size of the file object as an integer if it can be determined,
-        otherwise return L{None}.
-    """
-    size = None
-    if hasattr(file, "fileno"):
-        fileno = file.fileno()
-        try:
-            stat_ = os.fstat(fileno)
-            size = stat_[stat.ST_SIZE]
-        except BaseException:
-            pass
-        else:
-            return size
-
-    if hasattr(file, "name") and path.exists(file.name):
-        try:
-            size = path.getsize(file.name)
-        except BaseException:
-            pass
-        else:
-            return size
-
-    if hasattr(file, "seek") and hasattr(file, "tell"):
-        try:
-            try:
-                file.seek(0, 2)
-                size = file.tell()
-            finally:
-                file.seek(0, 0)
-        except BaseException:
-            pass
-        else:
-            return size
-
-    return size
-
-
-class DccChat(basic.LineReceiver, styles.Ephemeral):
-    """
-    Direct Client Connection protocol type CHAT.
-
-    DCC CHAT is really just your run o' the mill basic.LineReceiver
-    protocol.  This class only varies from that slightly, accepting
-    either LF or CR LF for a line delimeter for incoming messages
-    while always using CR LF for outgoing.
-
-    The lineReceived method implemented here uses the DCC connection's
-    'client' attribute (provided upon construction) to deliver incoming
-    lines from the DCC chat via IRCClient's normal privmsg interface.
-    That's something of a spoof, which you may well want to override.
-    """
-
-    queryData = None
-    delimiter = CR.encode("ascii") + NL.encode("ascii")
-    client = None
-    remoteParty = None
-    buffer = b""
-
-    def __init__(self, client, queryData=None):
-        """
-        Initialize a new DCC CHAT session.
-
-        queryData is a 3-tuple of
-        (fromUser, targetUserOrChannel, data)
-        as received by the CTCP query.
-
-        (To be honest, fromUser is the only thing that's currently
-        used here. targetUserOrChannel is potentially useful, while
-        the 'data' argument is solely for informational purposes.)
-        """
-        self.client = client
-        if queryData:
-            self.queryData = queryData
-            self.remoteParty = self.queryData[0]
-
-    def dataReceived(self, data):
-        self.buffer = self.buffer + data
-        lines = self.buffer.split(LF)
-        # Put the (possibly empty) element after the last LF back in the
-        # buffer
-        self.buffer = lines.pop()
-
-        for line in lines:
-            if line[-1] == CR:
-                line = line[:-1]
-            self.lineReceived(line)
-
-    def lineReceived(self, line):
-        log.msg(f"DCC CHAT<{self.remoteParty}> {line}")
-        self.client.privmsg(self.remoteParty, self.client.nickname, line)
-
-
-class DccChatFactory(protocol.ClientFactory):
-    protocol = DccChat
-    noisy = False
-
-    def __init__(self, client, queryData):
-        self.client = client
-        self.queryData = queryData
-
-    def buildProtocol(self, addr):
-        p = self.protocol(client=self.client, queryData=self.queryData)
-        p.factory = self
-        return p
-
-    def clientConnectionFailed(self, unused_connector, unused_reason):
-        self.client.dcc_sessions.remove(self)
-
-    def clientConnectionLost(self, unused_connector, unused_reason):
-        self.client.dcc_sessions.remove(self)
-
-
-def dccDescribe(data):
-    """
-    Given the data chunk from a DCC query, return a descriptive string.
-
-    @param data: The data from a DCC query.
-    @type data: L{bytes}
-
-    @rtype: L{bytes}
-    @return: A descriptive string.
-    """
-
-    orig_data = data
-    data = data.split()
-    if len(data) < 4:
-        return orig_data
-
-    (dcctype, arg, address, port) = data[:4]
-
-    if "." in address:
-        pass
-    else:
-        try:
-            address = int(address)
-        except ValueError:
-            pass
-        else:
-            address = (
-                (address >> 24) & 0xFF,
-                (address >> 16) & 0xFF,
-                (address >> 8) & 0xFF,
-                address & 0xFF,
-            )
-            address = ".".join(map(str, address))
-
-    if dcctype == "SEND":
-        filename = arg
-
-        size_txt = ""
-        if len(data) >= 5:
-            try:
-                size = int(data[4])
-                size_txt = " of size %d bytes" % (size,)
-            except ValueError:
-                pass
-
-        dcc_text = "SEND for file '{}'{} at host {}, port {}".format(
-            filename,
-            size_txt,
-            address,
-            port,
-        )
-    elif dcctype == "CHAT":
-        dcc_text = f"CHAT for host {address}, port {port}"
-    else:
-        dcc_text = orig_data
-
-    return dcc_text
-
-
-class DccFileReceive(DccFileReceiveBasic):
-    """
-    Higher-level coverage for getting a file from DCC SEND.
-
-    I allow you to change the file's name and destination directory.  I won't
-    overwrite an existing file unless I've been told it's okay to do so.  If
-    passed the resumeOffset keyword argument I will attempt to resume the file
-    from that amount of bytes.
-
-    XXX: I need to let the client know when I am finished.
-    XXX: I need to decide how to keep a progress indicator updated.
-    XXX: Client needs a way to tell me "Do not finish until I say so."
-    XXX: I need to make sure the client understands if the file cannot be written.
-
-    @ivar filename: The name of the file to get.
-    @type filename: L{bytes}
-
-    @ivar fileSize: The size of the file to get, which has a default value of
-        C{-1} if the size of the file was not specified in the DCC SEND
-        request.
-    @type fileSize: L{int}
-
-    @ivar destDir: The destination directory for the file to be received.
-    @type destDir: L{bytes}
-
-    @ivar overwrite: An integer representing whether an existing file should be
-        overwritten or not.  This initially is an L{int} but can be modified to
-        be a L{bool} using the L{set_overwrite} method.
-    @type overwrite: L{int} or L{bool}
-
-    @ivar queryData: queryData is a 3-tuple of (user, channel, data).
-    @type queryData: L{tuple}
-
-    @ivar fromUser: This is the hostmask of the requesting user and is found at
-        index 0 of L{queryData}.
-    @type fromUser: L{bytes}
-    """
-
-    filename = "dcc"
-    fileSize = -1
-    destDir = "."
-    overwrite = 0
-    fromUser: bytes | None = None
-    queryData = None
-
-    def __init__(
-        self, filename, fileSize=-1, queryData=None, destDir=".", resumeOffset=0
-    ):
-        DccFileReceiveBasic.__init__(self, resumeOffset=resumeOffset)
-        self.filename = filename
-        self.destDir = destDir
-        self.fileSize = fileSize
-        self._resumeOffset = resumeOffset
-
-        if queryData:
-            self.queryData = queryData
-            self.fromUser = self.queryData[0]
-
-    def set_directory(self, directory):
-        """
-        Set the directory where the downloaded file will be placed.
-
-        May raise OSError if the supplied directory path is not suitable.
-
-        @param directory: The directory where the file to be received will be
-            placed.
-        @type directory: L{bytes}
-        """
-        if not path.exists(directory):
-            raise OSError(errno.ENOENT, "You see no directory there.", directory)
-        if not path.isdir(directory):
-            raise OSError(
-                errno.ENOTDIR,
-                "You cannot put a file into " "something which is not a directory.",
-                directory,
-            )
-        if not os.access(directory, os.X_OK | os.W_OK):
-            raise OSError(
-                errno.EACCES, "This directory is too hard to write in to.", directory
-            )
-        self.destDir = directory
-
-    def set_filename(self, filename):
-        """
-        Change the name of the file being transferred.
-
-        This replaces the file name provided by the sender.
-
-        @param filename: The new name for the file.
-        @type filename: L{bytes}
-        """
-        self.filename = filename
-
-    def set_overwrite(self, boolean):
-        """
-        May I overwrite existing files?
-
-        @param boolean: A boolean value representing whether existing files
-            should be overwritten or not.
-        @type boolean: L{bool}
-        """
-        self.overwrite = boolean
-
-    # Protocol-level methods.
-
-    def connectionMade(self):
-        dst = path.abspath(path.join(self.destDir, self.filename))
-        exists = path.exists(dst)
-        if self.resume and exists:
-            # I have been told I want to resume, and a file already
-            # exists - Here we go
-            self.file = open(dst, "rb+")
-            self.file.seek(self._resumeOffset)
-            self.file.truncate()
-            log.msg(
-                "Attempting to resume %s - starting from %d bytes"
-                % (self.file, self.file.tell())
-            )
-        elif self.resume and not exists:
-            raise OSError(
-                errno.ENOENT,
-                "You cannot resume writing to a file " "that does not exist!",
-                dst,
-            )
-        elif self.overwrite or not exists:
-            self.file = open(dst, "wb")
-        else:
-            raise OSError(
-                errno.EEXIST,
-                "There's a file in the way.  " "Perhaps that's why you cannot open it.",
-                dst,
-            )
-
-    def dataReceived(self, data):
-        self.file.write(data)
-        DccFileReceiveBasic.dataReceived(self, data)
-
-        # XXX: update a progress indicator here?
-
-    def connectionLost(self, reason):
-        """
-        When the connection is lost, I close the file.
-
-        @param reason: The reason why the connection was lost.
-        @type reason: L{Failure}
-        """
-        self.connected = 0
-        logmsg = f"{self} closed."
-        if self.fileSize > 0:
-            logmsg = "%s  %d/%d bytes received" % (
-                logmsg,
-                self.bytesReceived,
-                self.fileSize,
-            )
-            if self.bytesReceived == self.fileSize:
-                pass  # Hooray!
-            elif self.bytesReceived < self.fileSize:
-                logmsg = "%s (Warning: %d bytes short)" % (
-                    logmsg,
-                    self.fileSize - self.bytesReceived,
-                )
-            else:
-                logmsg = f"{logmsg} (file larger than expected)"
-        else:
-            logmsg = "%s  %d bytes received" % (logmsg, self.bytesReceived)
-
-        if hasattr(self, "file"):
-            logmsg = f"{logmsg} and written to {self.file.name}.\n"
-            if hasattr(self.file, "close"):
-                self.file.close()
-
-        # self.transport.log(logmsg)
-
-    def __str__(self) -> str:
-        if not self.connected:
-            return f"<Unconnected DccFileReceive object at {id(self):x}>"
-        transport = self.transport
-        assert transport is not None
-        from_ = str(transport.getPeer())
-        if self.fromUser is not None:
-            from_ = f"{self.fromUser!r} ({from_})"
-
-        s = f"DCC transfer of '{self.filename}' from {from_}"
-        return s
-
-    def __repr__(self) -> str:
-        s = f"<{self.__class__} at {id(self):x}: GET {self.filename}>"
-        return s
-
-
 _OFF = "\x0f"
 _BOLD = "\x02"
 _COLOR = "\x03"
@@ -3906,17 +3408,29 @@ def stripFormatting(text):
 X_DELIM = chr(0o01)
 
 
-def ctcpExtract(message):
+class _CTCPMessage(TypedDict):
+    extended: list[tuple[str, str | None]]
+    normal: list[str]
+
+
+def ctcpExtract(message: str) -> _CTCPMessage:
     """
     Extract CTCP data from a string.
 
     @return: A C{dict} containing two keys:
-       - C{'extended'}: A list of CTCP (tag, data) tuples.
-       - C{'normal'}: A list of strings which were not inside a CTCP delimiter.
+
+        - C{'extended'}: A list of CTCP (tag: str, data: str | None) tuples.
+
+        - C{'normal'}: A list of strings which were not inside a CTCP
+          delimiter.
     """
-    extended_messages = []
-    normal_messages = []
-    retval = {"extended": extended_messages, "normal": normal_messages}
+    extended_messages: list[tuple[str, str | None]] = []
+    normal_messages: list[str] = []
+    extended_prepare: list[str] = []
+    retval: _CTCPMessage = {
+        "extended": extended_messages,
+        "normal": normal_messages,
+    }
 
     messages = message.split(X_DELIM)
     odd = 0
@@ -3924,7 +3438,7 @@ def ctcpExtract(message):
     # X1 extended data X2 nomal data X3 extended data X4 normal...
     while messages:
         if odd:
-            extended_messages.append(messages.pop(0))
+            extended_prepare.append(messages.pop(0))
         else:
             normal_messages.append(messages.pop(0))
         odd = not odd
@@ -3933,15 +3447,15 @@ def ctcpExtract(message):
     normal_messages[:] = list(filter(None, normal_messages))
 
     extended_messages[:] = list(map(ctcpDequote, extended_messages))
-    for i in range(len(extended_messages)):
-        m = extended_messages[i].split(SPC, 1)
+    for i in range(len(extended_prepare)):
+        m = extended_prepare[i].split(SPC, 1)
         tag = m[0]
         if len(m) > 1:
             data = m[1]
         else:
             data = None
 
-        extended_messages[i] = (tag, data)
+        extended_messages.append((tag, data))
 
     return retval
 
