@@ -58,7 +58,7 @@ class ModeParsingTests(IRCTestCase):
 
     paramModes = ("klb", "b")
 
-    def test_emptyModes(self):
+    def test_emptyModes(self) -> None:
         """
         Parsing an empty mode string raises L{irc.IRCBadModes}.
         """
