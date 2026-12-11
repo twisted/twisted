@@ -218,19 +218,16 @@ class IRCBadModes(ValueError):
     """
 
 
-def parsemsg(s):
+def parsemsg(s: str) -> tuple[str, str, list[str]]:
     """
     Breaks a message from an IRC server into its prefix, command, and
     arguments.
 
     @param s: The message to break.
-    @type s: L{bytes}
 
     @return: A tuple of (prefix, command, args).
-    @rtype: L{tuple}
     """
     prefix = ""
-    trailing = []
     if not s:
         raise IRCBadMessage("Empty line.")
     if s[0:1] == ":":
@@ -407,12 +404,11 @@ class IRC(protocol.Protocol):
         if self.hostname is None:
             self.hostname = socket.getfqdn()
 
-    def sendLine(self, line):
+    def sendLine(self, line: str) -> None:
         line = line + CR + LF
-        if isinstance(line, str):
-            useEncoding = self.encoding if self.encoding else "utf-8"
-            line = line.encode(useEncoding)
-        self.transport.write(line)
+        useEncoding = self.encoding if self.encoding else "utf-8"
+        assert self.transport is not None, "transport must exist to send lines"
+        self.transport.write(line.encode(useEncoding))
 
     def sendMessage(self, command, *parameter_list, **prefix):
         """
@@ -546,7 +542,7 @@ class IRC(protocol.Protocol):
             .replace("\n", "\\n")
         )
 
-    def dataReceived(self, data):
+    def dataReceived(self, data: bytes | str) -> None:
         """
         This hack is to support mIRC, which sends LF only, even though the RFC
         says CRLF.  (Also, the flexibility of LineReceiver to turn "line mode"
@@ -592,20 +588,17 @@ class IRC(protocol.Protocol):
         assert self.transport is not None
         self.transport.loseConnection()
 
-    def handleCommand(self, command, prefix, params):
+    def handleCommand(self, command: str, prefix: str, params: list[str]) -> None:
         """
         Determine the function to call for the given command and call it with
         the given arguments.
 
         @param command: The IRC command to determine the function for.
-        @type command: L{bytes}
 
         @param prefix: The prefix of the IRC message (as returned by
             L{parsemsg}).
-        @type prefix: L{bytes}
 
         @param params: A list of parameters to call the function with.
-        @type params: L{list}
         """
         method = getattr(self, "irc_%s" % command, None)
         try:
@@ -616,7 +609,7 @@ class IRC(protocol.Protocol):
         except BaseException:
             log.deferr()
 
-    def irc_unknown(self, prefix, command, params):
+    def irc_unknown(self, prefix: str, command: str, params: list[str]) -> None:
         """
         Called by L{handleCommand} on a command that doesn't have a defined
         handler. Subclasses should override this method.
@@ -1486,20 +1479,22 @@ class IRCClient(basic.LineReceiver):
         @param info: A string describing what software the server is running, probably.
         """
 
-    def myInfo(self, servername, version, umodes, cmodes):
+    def myInfo(
+        self,
+        servername: str | None,
+        version: str | None,
+        umodes: str | None,
+        cmodes: str | None,
+    ) -> None:
         """
         Called with information about the server, usually at logon.
 
-        @type servername: C{str}
         @param servername: The hostname of this server.
 
-        @type version: C{str}
         @param version: A description of what software this server runs.
 
-        @type umodes: C{str}
         @param umodes: All the available user modes.
 
-        @type cmodes: C{str}
         @param cmodes: All the available channel modes.
         """
 
@@ -1591,31 +1586,27 @@ class IRCClient(basic.LineReceiver):
             response to something it received.
         """
 
-    def modeChanged(self, user, channel, set, modes, args):
+    def modeChanged(
+        self, user: str, channel: str, set: bool | int, modes: str, args: tuple[str]
+    ) -> None:
         """
         Called when users or channel's modes are changed.
 
-        @type user: C{str}
         @param user: The user and hostmask which instigated this change.
 
-        @type channel: C{str}
-        @param channel: The channel where the modes are changed. If args is
-        empty the channel for which the modes are changing. If the changes are
-        at server level it could be equal to C{user}.
+        @param channel: The channel where the modes are changed.  If args is
+            empty the channel for which the modes are changing.  If the changes
+            are at server level it could be equal to C{user}.
 
-        @type set: C{bool} or C{int}
         @param set: True if the mode(s) is being added, False if it is being
-        removed. If some modes are added and others removed at the same time
-        this function will be called twice, the first time with all the added
-        modes, the second with the removed ones. (To change this behaviour
-        override the irc_MODE method)
+            removed.  If some modes are added and others removed at the same
+            time this function will be called twice, the first time with all
+            the added modes, the second with the removed ones.  (To change this
+            behaviour override the irc_MODE method)
 
-        @type modes: C{str}
         @param modes: The mode or modes which are being changed.
 
-        @type args: C{tuple}
-        @param args: Any additional information required for the mode
-        change.
+        @param args: Any additional information required for the mode change.
         """
 
     def pong(self, user, secs):
@@ -2105,7 +2096,7 @@ class IRCClient(basic.LineReceiver):
     ### You might want to fiddle with these,
     ### but it is safe to leave them alone.
 
-    def irc_ERR_NICKNAMEINUSE(self, prefix, params):
+    def irc_ERR_NICKNAMEINUSE(self, prefix: str, params: list[str]) -> None:
         """
         Called when we try to register or change to a nickname that is already
         taken.
@@ -2126,7 +2117,7 @@ class IRCClient(basic.LineReceiver):
         """
         return nickname + "_"
 
-    def irc_ERR_ERRONEUSNICKNAME(self, prefix, params):
+    def irc_ERR_ERRONEUSNICKNAME(self, prefix: str, params: list[str]) -> None:
         """
         Called when we try to register or change to an illegal nickname.
 
@@ -2140,13 +2131,13 @@ class IRCClient(basic.LineReceiver):
         if not self._registered:
             self.setNick(self.erroneousNickFallback)
 
-    def irc_ERR_PASSWDMISMATCH(self, prefix, params):
+    def irc_ERR_PASSWDMISMATCH(self, prefix: str, params: list[str]) -> None:
         """
         Called when the login was incorrect.
         """
         raise IRCPasswordMismatch("Password Incorrect.")
 
-    def irc_RPL_WELCOME(self, prefix, params):
+    def irc_RPL_WELCOME(self, prefix: str, params: list[str]) -> None:
         """
         Called when we have received the welcome from the server.
         """
@@ -2156,7 +2147,7 @@ class IRCClient(basic.LineReceiver):
         self.signedOn()
         self.startHeartbeat()
 
-    def irc_JOIN(self, prefix, params):
+    def irc_JOIN(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user joins a channel.
         """
@@ -2167,7 +2158,7 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userJoined(nick, channel)
 
-    def irc_PART(self, prefix, params):
+    def irc_PART(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user leaves a channel.
         """
@@ -2178,14 +2169,14 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userLeft(nick, channel)
 
-    def irc_QUIT(self, prefix, params):
+    def irc_QUIT(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user has quit.
         """
         nick = prefix.split("!")[0]
         self.userQuit(nick, params[0])
 
-    def irc_MODE(self, user, params):
+    def irc_MODE(self, user: str, params: list[str]) -> None:
         """
         Parse a server mode change message.
         """
@@ -2211,20 +2202,22 @@ class IRCClient(basic.LineReceiver):
             )
         else:
             if added:
-                modes, params = zip(*added)
-                self.modeChanged(user, channel, True, "".join(modes), params)
+                addedModes, addedParams = zip(*added)
+                self.modeChanged(user, channel, True, "".join(addedModes), addedParams)
 
             if removed:
-                modes, params = zip(*removed)
-                self.modeChanged(user, channel, False, "".join(modes), params)
+                removedModes, removedParams = zip(*removed)
+                self.modeChanged(
+                    user, channel, False, "".join(removedModes), removedParams
+                )
 
-    def irc_PING(self, prefix, params):
+    def irc_PING(self, prefix: str, params: list[str]) -> None:
         """
         Called when some has pinged us.
         """
         self.sendLine("PONG %s" % params[-1])
 
-    def irc_PRIVMSG(self, prefix, params):
+    def irc_PRIVMSG(self, prefix: str, params: list[str]) -> None:
         """
         Called when we get a message.
         """
@@ -2248,7 +2241,7 @@ class IRCClient(basic.LineReceiver):
 
         self.privmsg(user, channel, message)
 
-    def irc_NOTICE(self, prefix, params):
+    def irc_NOTICE(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user gets a notice.
         """
@@ -2268,7 +2261,7 @@ class IRCClient(basic.LineReceiver):
 
         self.noticed(user, channel, message)
 
-    def irc_NICK(self, prefix, params):
+    def irc_NICK(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user changes their nickname.
         """
@@ -2278,7 +2271,7 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userRenamed(nick, params[0])
 
-    def irc_KICK(self, prefix, params):
+    def irc_KICK(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user is kicked from a channel.
         """
@@ -2292,7 +2285,7 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userKicked(kicked, channel, kicker, message)
 
-    def irc_TOPIC(self, prefix, params):
+    def irc_TOPIC(self, prefix: str, params: list[str]) -> None:
         """
         Someone in the channel set the topic.
         """
@@ -2301,7 +2294,7 @@ class IRCClient(basic.LineReceiver):
         newtopic = params[1]
         self.topicUpdated(user, channel, newtopic)
 
-    def irc_RPL_TOPIC(self, prefix, params):
+    def irc_RPL_TOPIC(self, prefix: str, params: list[str]) -> None:
         """
         Called when the topic for a channel is initially reported or when it
         subsequently changes.
@@ -2311,25 +2304,25 @@ class IRCClient(basic.LineReceiver):
         newtopic = params[2]
         self.topicUpdated(user, channel, newtopic)
 
-    def irc_RPL_NOTOPIC(self, prefix, params):
+    def irc_RPL_NOTOPIC(self, prefix: str, params: list[str]) -> None:
         user = prefix.split("!")[0]
         channel = params[1]
         newtopic = ""
         self.topicUpdated(user, channel, newtopic)
 
-    def irc_RPL_MOTDSTART(self, prefix, params):
+    def irc_RPL_MOTDSTART(self, prefix: str, params: list[str]) -> None:
         if params[-1].startswith("- "):
             params[-1] = params[-1][2:]
         self.motd = [params[-1]]
 
-    def irc_RPL_MOTD(self, prefix, params):
+    def irc_RPL_MOTD(self, prefix: str, params: list[str]) -> None:
         if params[-1].startswith("- "):
             params[-1] = params[-1][2:]
         if self.motd is None:
             self.motd = []
         self.motd.append(params[-1])
 
-    def irc_RPL_ENDOFMOTD(self, prefix, params):
+    def irc_RPL_ENDOFMOTD(self, prefix: str, params: list[str]) -> None:
         """
         I{RPL_ENDOFMOTD} indicates the end of the message of the day
         messages.  Deliver the accumulated lines to C{receivedMOTD}.
@@ -2338,22 +2331,20 @@ class IRCClient(basic.LineReceiver):
         self.motd = None
         self.receivedMOTD(motd)
 
-    def irc_RPL_CREATED(self, prefix, params):
+    def irc_RPL_CREATED(self, prefix: str, params: list[str]) -> None:
         self.created(params[1])
 
-    def irc_RPL_YOURHOST(self, prefix, params):
+    def irc_RPL_YOURHOST(self, prefix: str, params: list[str]) -> None:
         self.yourHost(params[1])
 
-    def irc_RPL_MYINFO(self, prefix, params):
-        info = params[1].split(None, 3)
-        while len(info) < 4:
-            info.append(None)
-        self.myInfo(*info)
+    def irc_RPL_MYINFO(self, prefix: str, params: list[str]) -> None:
+        info: list[str] = params[1].split(None, 3)
+        self.myInfo(*info, *([None] * (4 - len(info))))
 
-    def irc_RPL_BOUNCE(self, prefix, params):
+    def irc_RPL_BOUNCE(self, prefix: str, params: list[str]) -> None:
         self.bounce(params[1])
 
-    def irc_RPL_ISUPPORT(self, prefix, params):
+    def irc_RPL_ISUPPORT(self, prefix: str, params: list[str]) -> None:
         args = params[1:-1]
         # Several ISUPPORT messages, in no particular order, may be sent
         # to the client at any given point in time (usually only on connect,
@@ -2362,26 +2353,28 @@ class IRCClient(basic.LineReceiver):
         self.supported.parse(args)
         self.isupport(args)
 
-    def irc_RPL_LUSERCLIENT(self, prefix, params):
+    def irc_RPL_LUSERCLIENT(self, prefix: str, params: list[str]) -> None:
         self.luserClient(params[1])
 
-    def irc_RPL_LUSEROP(self, prefix, params):
+    def irc_RPL_LUSEROP(self, prefix: str, params: list[str]) -> None:
         try:
             self.luserOp(int(params[1]))
         except ValueError:
             pass
 
-    def irc_RPL_LUSERCHANNELS(self, prefix, params):
+    def irc_RPL_LUSERCHANNELS(self, prefix: str, params: list[str]) -> None:
         try:
             self.luserChannels(int(params[1]))
         except ValueError:
             pass
 
-    def irc_RPL_LUSERME(self, prefix, params):
+    def irc_RPL_LUSERME(self, prefix: str, params: list[str]) -> None:
         self.luserMe(params[1])
 
-    def irc_unknown(self, prefix, command, params):
-        pass
+    def irc_unknown(self, prefix: str, command: str, params: list[str]) -> None:
+        """
+        L{IRCClient} silently discards unknown IRC commands.
+        """
 
     ### Receiving a CTCP query from another party
     ### It is safe to leave these alone.
@@ -2806,24 +2799,25 @@ class IRCClient(basic.LineReceiver):
         if self.performLogin:
             self.register(self.nickname)
 
-    def dataReceived(self, data):
+    def dataReceived(self, data: bytes | str) -> None:
+        # allowing `str` is an artifact of old tests
         if isinstance(data, str):
             data = data.encode("utf-8")
         data = data.replace(b"\r", b"")
         basic.LineReceiver.dataReceived(self, data)
 
-    def lineReceived(self, line):
+    def lineReceived(self, line: bytes) -> None:
         if isinstance(line, bytes):
-            line = line.decode("utf-8")
+            lineStr = line.decode("utf-8")
 
-        line = lowDequote(line)
+        lineStr = lowDequote(lineStr)
         try:
-            prefix, command, params = parsemsg(line)
+            prefix, command, params = parsemsg(lineStr)
             if command in numeric_to_symbolic:
                 command = numeric_to_symbolic[command]
             self.handleCommand(command, prefix, params)
         except IRCBadMessage:
-            self.badMessage(line, *sys.exc_info())
+            self.badMessage(lineStr, *sys.exc_info())
 
     def getUserModeParams(self):
         """

@@ -75,7 +75,7 @@ class ModeParsingTests(IRCTestCase):
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "+", [])
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "-", [])
 
-    def test_malformedModes(self):
+    def test_malformedModes(self) -> None:
         """
         Parsing a mode string that does not start with C{+} or C{-} raises
         L{irc.IRCBadModes}.
@@ -83,7 +83,7 @@ class ModeParsingTests(IRCTestCase):
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "foo", [])
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "%", [])
 
-    def test_nullModes(self):
+    def test_nullModes(self) -> None:
         """
         Parsing a mode string that contains no mode characters raises
         L{irc.IRCBadModes}.
@@ -91,7 +91,7 @@ class ModeParsingTests(IRCTestCase):
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "+", [])
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "-", [])
 
-    def test_singleMode(self):
+    def test_singleMode(self) -> None:
         """
         Parsing a single mode setting with no parameters results in that mode,
         with no parameters, in the "added" direction and no modes in the
@@ -487,14 +487,14 @@ stringSubjects = [
 
 
 class QuotingTests(IRCTestCase):
-    def test_lowquoteSanity(self):
+    def test_lowquoteSanity(self) -> None:
         """
         Testing client-server level quote/dequote.
         """
         for s in stringSubjects:
             self.assertEqual(s, irc.lowDequote(irc.lowQuote(s)))
 
-    def test_ctcpquoteSanity(self):
+    def test_ctcpquoteSanity(self) -> None:
         """
         Testing CTCP message level quote/dequote.
         """
@@ -919,7 +919,7 @@ class CTCPTests(IRCTestCase):
     Tests for L{twisted.words.protocols.irc.IRCClient} CTCP handling.
     """
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.file = StringIOWithoutClosing()
         self.transport = protocol.FileWrapper(self.file)
         self.client = IRCClientWithoutLogin()
@@ -928,7 +928,7 @@ class CTCPTests(IRCTestCase):
         self.addCleanup(self.transport.loseConnection)
         self.addCleanup(self.client.connectionLost, None)
 
-    def test_ERRMSG(self):
+    def test_ERRMSG(self) -> None:
         """Testing CTCP query ERRMSG.
 
         Not because this is this is an especially important case in the
