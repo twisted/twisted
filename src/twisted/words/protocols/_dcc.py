@@ -8,8 +8,6 @@ U{https://modern.ircdocs.horse/dcc.html}.
 
 import struct
 from errno import EEXIST, ENOENT
-from os import fstat
-from stat import ST_SIZE
 from typing import IO, Any
 
 from twisted.internet.interfaces import IAddress, IConnector
@@ -153,7 +151,9 @@ def fileSize(file: IO[bytes]) -> int | None:
         otherwise return L{None}.
     """
     # XXX this function is unused because nothing actually constructs DccFileReceive
+    from os import fstat
     from os.path import exists, getsize
+    from stat import ST_SIZE
 
     size = None
     if hasattr(file, "fileno"):
