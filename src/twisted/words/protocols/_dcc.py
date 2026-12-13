@@ -9,7 +9,6 @@ U{https://modern.ircdocs.horse/dcc.html}.
 import struct
 from errno import EEXIST, ENOENT
 from os import fstat
-from os.path import abspath, exists, getsize, join as pathjoin
 from stat import ST_SIZE
 from typing import IO, Any
 
@@ -19,6 +18,7 @@ from twisted.persisted import styles
 from twisted.protocols import basic
 from twisted.python import log
 from twisted.python.failure import Failure
+from twisted.python.filepath import FilePath
 from twisted.words.protocols.irc import IRCClient
 
 CR = bytes([0o15])
@@ -152,6 +152,9 @@ def fileSize(file: IO[bytes]) -> int | None:
     @return: The size of the file object as an integer if it can be determined,
         otherwise return L{None}.
     """
+    # XXX this function is unused because nothing actually constructs DccFileReceive
+    from os.path import exists, getsize
+
     size = None
     if hasattr(file, "fileno"):
         fileno = file.fileno()
@@ -212,13 +215,12 @@ class DccChat(basic.LineReceiver, styles.Ephemeral):
         """
         Initialize a new DCC CHAT session.
 
-        queryData is a 3-tuple of
-        (fromUser, targetUserOrChannel, data)
+        C{queryData} is a 3-tuple of C{(fromUser, targetUserOrChannel, data)}
         as received by the CTCP query.
 
-        (To be honest, fromUser is the only thing that's currently
-        used here. targetUserOrChannel is potentially useful, while
-        the 'data' argument is solely for informational purposes.)
+        @note: (C{fromUser} is the only thing that's currently used here.
+            C{targetUserOrChannel} is potentially useful, while the 'data'
+            argument is solely for informational purposes.)
         """
         self.client = client
         if queryData:
@@ -392,12 +394,12 @@ class DccFileReceive(DccFileReceiveBasic):
     # Protocol-level methods.
 
     def connectionMade(self) -> None:
-        dst = abspath(pathjoin(self.destDir, self.filename))
-        itExists = exists(dst)
+        dst = FilePath(self.destDir).child(self.filename)
+        itExists = dst.exists()
         if self.resume and itExists:
             # I have been told I want to resume, and a file already
             # exists - Here we go
-            self.file = open(dst, "rb+")
+            self.file = dst.open("r+")
             self.file.seek(self._resumeOffset)
             self.file.truncate()
             log.msg(
@@ -411,7 +413,7 @@ class DccFileReceive(DccFileReceiveBasic):
                 dst,
             )
         elif self.overwrite or not itExists:
-            self.file = open(dst, "wb+")
+            self.file = dst.open("w+")
         else:
             raise OSError(
                 EEXIST,
