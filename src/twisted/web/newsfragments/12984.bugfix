@@ -1,0 +1,1 @@
+HTTP headers with an underscore in them will now be relayed to WSGI applications as environment keys with a dash in them, rather than conflict; e.g. if you send ``Foo-Bar`` that will still be rendered as ``HTTP_FOO_BAR``, but now if you send ``foo_bar`` as well, that will be rendered as ``HTTP_FOO-BAR`` to disambiguate.

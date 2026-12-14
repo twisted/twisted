@@ -780,7 +780,25 @@ class EnvironTests(WSGITestsMixin, TestCase):
         multiLine = self.render("GET", "1.1", [], [""], None, [("foo", "bar\n\tbaz")])
         multiLine.addCallback(self.environKeyEqual("HTTP_FOO", "bar \tbaz"))
 
-        return gatherResults([singleValue, multiValue, withHyphen, multiLine])
+        underscore = self.render(
+            "GET",
+            "1.1",
+            [],
+            [""],
+            None,
+            [("foo-bar", "bar\n\tbaz"), ("foo_bar", "other value")],
+        )
+
+        def underscoreDistinction(result):
+            environ, startResponse = result
+            self.assertEqual(environ["HTTP_FOO_BAR"], "bar \tbaz")
+            self.assertEqual(environ["HTTP_FOO-BAR"], "other value")
+
+        underscore.addCallback(underscoreDistinction)
+
+        return gatherResults(
+            [singleValue, multiValue, withHyphen, multiLine, underscore]
+        )
 
     def test_wsgiVersion(self):
         """
