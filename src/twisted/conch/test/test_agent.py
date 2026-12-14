@@ -18,11 +18,7 @@ else:
     cryptography = _cryptography
 
 try:
-    from twisted.conch.ssh import (
-        _mldsa as _mldsaModule,
-        agent as _agent,
-        keys as _keys,
-    )
+    from twisted.conch.ssh import _mldsa as _mldsaModule, agent as _agent, keys as _keys
     from twisted.conch.ssh.common import NS
 except ImportError:
     keys = agent = _mldsa = None
