@@ -196,7 +196,7 @@ def _defaultPrivateKeySubtype(keyType):
     @rtype: L{str}
     @return: A private OpenSSH key subtype (C{'PEM'} or C{'v1'}).
     """
-    if keyType in ("Ed25519", "MLDSA44-Ed25519"):
+    if keyType in ("Ed25519", keys.KeyType.MLDSA44_ED25519):
         return "v1"
     else:
         return "PEM"
@@ -342,7 +342,7 @@ def _saveKey(
     KeyTypeMapping = {
         "EC": "ecdsa",
         "Ed25519": "ed25519",
-        "MLDSA44-Ed25519": "mldsa44_ed25519",
+        keys.KeyType.MLDSA44_ED25519: "mldsa44_ed25519",
         "RSA": "rsa",
         "DSA": "dsa",
     }

@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 from twisted.conch.ssh.common import NS
 
 SSH_MLDSA44_ED25519 = b"ssh-mldsa44-ed25519"
+SSH_MLDSA44_ED25519_NS = NS(SSH_MLDSA44_ED25519)
 _COMPSIG_MLDSA44_ED25519_SHA512 = b"COMPSIG-MLDSA44-Ed25519-SHA512"
 
 
@@ -22,7 +23,7 @@ def matchesKeyType(name: bytes, blob: bytes) -> bool:
     """
     Return whether the name and blob both identify a composite key or neither does.
     """
-    return (name == SSH_MLDSA44_ED25519) == blob.startswith(NS(SSH_MLDSA44_ED25519))
+    return (name == SSH_MLDSA44_ED25519) == blob.startswith(SSH_MLDSA44_ED25519_NS)
 
 
 def _message(label: bytes, data: bytes) -> bytes:
