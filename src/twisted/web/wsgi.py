@@ -281,6 +281,8 @@ class _WSGIResponse:
         self.request.defaultContentType = None
 
         for name, values in request.requestHeaders.getAllRawHeaders():
+            if "_" in name:
+                continue
             name = "HTTP_" + _wsgiString(name).translate(_wsgiNormalize)
             # It might be preferable for http.HTTPChannel to clear out
             # newlines.
