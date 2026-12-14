@@ -17,7 +17,6 @@ from hashlib import md5, sha1, sha256, sha384, sha512
 from twisted import __version__ as twisted_version
 from twisted.conch.error import ConchError
 from twisted.conch.ssh import _kex, address, service
-from twisted.conch.test.keydata import requiresMLDSA
 from twisted.internet import defer
 from twisted.protocols import loopback
 from twisted.python import randbytes
@@ -3238,19 +3237,6 @@ class TransportLoopbackTests(TestCase):
         d.addCallback(check, server, client)
         return d
 
-    def test_compositeHostKeyAvailability(self) -> None:
-        """
-        The client advertises composite host keys only when the backend supports them.
-        """
-        from twisted.conch.ssh import _mldsa
-
-        self.assertEqual(
-            _mldsa.SSH_MLDSA44_ED25519
-            in transport.SSHClientTransport.supportedPublicKeys,
-            _mldsa.supported,
-        )
-
-    @requiresMLDSA
     def test_compositeHostKey(self):
         """
         A client with default settings can connect to a server whose only

@@ -10,23 +10,11 @@ from dataclasses import dataclass
 from hashlib import sha512
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ed25519, mldsa
 
 from twisted.conch.ssh.common import NS
 
-try:
-    import cryptography.hazmat.primitives.asymmetric.mldsa as mldsa
-except ImportError:
-    # ML-DSA was added in cryptography 47.
-    mldsa = None  # type: ignore[assignment]
-
 SSH_MLDSA44_ED25519 = b"ssh-mldsa44-ed25519"
-supported = (
-    mldsa is not None
-    and default_backend().mldsa_supported()
-    and default_backend().ed25519_supported()
-)
 _COMPSIG_MLDSA44_ED25519_SHA512 = b"COMPSIG-MLDSA44-Ed25519-SHA512"
 
 

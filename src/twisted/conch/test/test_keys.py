@@ -1835,18 +1835,10 @@ attr n:
             ),
         )
 
-    def test_missingMLDSA(self) -> None:
-        """
-        Loading a cmoposite key fails when the backend does not support it.
-        """
-        self.patch(_mldsa, "supported", False)
-        blob = common.NS(_mldsa.SSH_MLDSA44_ED25519) + common.NS(bytes(1344))
-        with self.assertRaisesRegex(keys.BadKeyError, "not supported by this backend"):
-            keys.Key.fromString(blob)
-
-
-@keydata.requiresMLDSA
 class CompositeKeyTests(unittest.TestCase):
+    if cryptography is None:
+        skip = skipCryptography
+
     def test_repr(self) -> None:
         """The representation gives the key type and size without exposing its seeds."""
         key = keys.Key(_mldsa.PrivateKey.generate())

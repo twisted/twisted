@@ -181,7 +181,6 @@ class AgentKeyAdditionTests(AgentTestBase):
             self.server.agentc_ADD_IDENTITY(NS(b"unknown"))
         self.assertEqual(self.server.factory.keys, {})
 
-    @keydata.requiresMLDSA
     def test_compositeIdentity(self):
         """
         The agent keeps the comment and signs with the composite private key.

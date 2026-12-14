@@ -177,14 +177,12 @@ def generateEd25519key(options):
     _saveKey(key, options)
 
 
-if _mldsa.supported:
-
-    @_keyGenerator("mldsa44-ed25519")
-    def generateMLDSA44Ed25519key(options: dict[Any, Any]) -> None:
-        """
-        Generate and save an ML-DSA-44/Ed25519 key pair.
-        """
-        _saveKey(keys.Key(_mldsa.PrivateKey.generate()), options)
+@_keyGenerator("mldsa44-ed25519")
+def generateMLDSA44Ed25519key(options: dict[Any, Any]) -> None:
+    """
+    Generate and save an ML-DSA-44/Ed25519 key pair.
+    """
+    _saveKey(keys.Key(_mldsa.PrivateKey.generate()), options)
 
 
 def _defaultPrivateKeySubtype(keyType):

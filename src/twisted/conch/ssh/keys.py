@@ -410,9 +410,6 @@ class Key:
         Parse the composite key fields after the type name. For a private key,
         check that the seeds produce the supplied public key.
         """
-        if not _mldsa.supported:
-            raise BadKeyError("ML-DSA-44/Ed25519 is not supported by this backend")
-
         try:
             public, rest = _readSSHString(data)
             if private:
