@@ -789,12 +789,12 @@ class EnvironTests(WSGITestsMixin, TestCase):
             [("foo-bar", "bar\n\tbaz"), ("foo_bar", "other value")],
         )
 
-        def underscoreDistinction(result):
+        def underscoreRemoval(result):
             environ, startResponse = result
             self.assertEqual(environ["HTTP_FOO_BAR"], "bar \tbaz")
-            self.assertEqual(environ["HTTP_FOO-BAR"], "other value")
+            self.assertNotIn("other value", environ.values())
 
-        underscore.addCallback(underscoreDistinction)
+        underscore.addCallback(underscoreRemoval)
 
         return gatherResults(
             [singleValue, multiValue, withHyphen, multiLine, underscore]
