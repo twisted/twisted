@@ -37,7 +37,7 @@ if cryptography:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import dh, ec
 
-    from twisted.conch.ssh import common, factory, keys, transport
+    from twisted.conch.ssh import _mldsa, common, factory, keys, transport
     from twisted.conch.test import keydata
 
     X25519_SUPPORTED = default_backend().x25519_supported()
@@ -2386,13 +2386,16 @@ class ClientSSHTransportTests(ClientSSHTransportBaseCase, TransportTestCase):
 
     def test_compositeRequiresCompositeHostKey(self) -> None:
         """
-        A classical key is not offered to the host trust callback when
-        the negotiated algorithm requires a composite key.
+        When the negotiated host key algorithm is ML-DSA-44/Ed25519, receiving
+        a non-composite host key fails with L{keys.BadKeyError} before
+        L{SSHClientTransport.verifyHostKey} is called.
         """
-        self.proto.keyAlg = b"ssh-mldsa44-ed25519"
-        self.failureResultOf(
-            self.proto._verifyServerHostKey(self.blob), keys.BadKeyError
-        )
+        self.proto.keyAlg = _mldsa.SSH_MLDSA44_ED25519
+        rsaHostKey = keys.Key.fromString(keydata.publicRSA_openssh).blob()
+
+        result = self.proto._verifyServerHostKey(rsaHostKey)
+
+        self.failureResultOf(result, keys.BadKeyError)
         self.assertFalse(self.calledVerifyHostKey)
 
     def test_notImplementedClientMethods(self):
@@ -3242,9 +3245,7 @@ class TransportLoopbackTests(TestCase):
         A client with default settings can connect to a server whose only
         host key is a composite key.
         """
-        from twisted.conch.ssh import _mldsa
-
-        key = keys.Key(_mldsa.PrivateKey.generate())
+        key = keys.Key(_mldsa.PrivateKey.fromBytes(keydata.MLDSA44Ed25519Seeds))
 
         def configure(proto):
             if not proto.isClient:

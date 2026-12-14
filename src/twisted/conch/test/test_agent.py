@@ -18,11 +18,16 @@ else:
     cryptography = _cryptography
 
 try:
-    from twisted.conch.ssh import agent as _agent, keys as _keys
+    from twisted.conch.ssh import (
+        _mldsa as _mldsaModule,
+        agent as _agent,
+        keys as _keys,
+    )
+    from twisted.conch.ssh.common import NS
 except ImportError:
-    keys = agent = None
+    keys = agent = _mldsa = None
 else:
-    keys, agent = _keys, _agent
+    keys, agent, _mldsa = _keys, _agent, _mldsaModule
 
 from twisted.conch.error import ConchError, MissingKeyStoreError
 from twisted.conch.test import keydata
@@ -175,8 +180,6 @@ class AgentKeyAdditionTests(AgentTestBase):
 
     def test_unknownIdentityType(self):
         """An unrecognized key type is rejected without storing an identity."""
-        from twisted.conch.ssh.common import NS
-
         with self.assertRaisesRegex(keys.BadKeyError, "unknown blob type"):
             self.server.agentc_ADD_IDENTITY(NS(b"unknown"))
         self.assertEqual(self.server.factory.keys, {})
@@ -185,9 +188,7 @@ class AgentKeyAdditionTests(AgentTestBase):
         """
         The agent keeps the comment and signs with the composite private key.
         """
-        from twisted.conch.ssh import _mldsa
-
-        key = keys.Key(_mldsa.PrivateKey.generate())
+        key = keys.Key(_mldsa.PrivateKey.fromBytes(keydata.MLDSA44Ed25519Seeds))
         added = self.client.addIdentity(key.privateBlob(), comment=b"test key")
         self.pump.flush()
         self.successResultOf(added)
