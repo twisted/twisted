@@ -34,33 +34,172 @@ Test coverage needs to be better.
 <http://www.irchelp.org/irchelp/rfc/ctcpspec.html>}
 """
 
-import errno
+from __future__ import annotations
+
 import operator
-import os
 import random
 import re
 import shlex
 import socket
-import stat
 import string
-import struct
 import sys
 import textwrap
 import time
 import traceback
+from collections.abc import Callable
 from functools import reduce
-from os import path
+from types import TracebackType
+from typing import IO
 
 from twisted.internet import protocol, reactor, task
-from twisted.persisted import styles
 from twisted.protocols import basic
 from twisted.python import _textattributes, log, reflect
+
+from ._irc_constants import (  # isort:skip
+    # (vertically compress the huge constants list a little)
+    # fmt: off
+    ERR_ALREADYREGISTRED, ERR_BADCHANMASK, ERR_BADCHANNELKEY,
+    ERR_BADMASK, ERR_BANLISTFULL, ERR_BANNEDFROMCHAN,
+    ERR_CANNOTSENDTOCHAN, ERR_CANTKILLSERVER, ERR_CHANNELISFULL,
+    ERR_CHANOPRIVSNEEDED, ERR_ERRONEUSNICKNAME, ERR_FILEERROR,
+    ERR_INVITEONLYCHAN, ERR_KEYSET, ERR_NEEDMOREPARAMS,
+    ERR_NICKCOLLISION, ERR_NICKNAMEINUSE, ERR_NOADMININFO,
+    ERR_NOCHANMODES, ERR_NOLOGIN, ERR_NOMOTD, ERR_NONICKNAMEGIVEN,
+    ERR_NOOPERHOST, ERR_NOORIGIN, ERR_NOPERMFORHOST, ERR_NOPRIVILEGES,
+    ERR_NORECIPIENT, ERR_NOSERVICEHOST, ERR_NOSUCHCHANNEL,
+    ERR_NOSUCHNICK, ERR_NOSUCHSERVER, ERR_NOSUCHSERVICE,
+    ERR_NOTEXTTOSEND, ERR_NOTONCHANNEL, ERR_NOTOPLEVEL,
+    ERR_NOTREGISTERED, ERR_PASSWDMISMATCH, ERR_RESTRICTED,
+    ERR_SUMMONDISABLED, ERR_TOOMANYCHANNELS, ERR_TOOMANYMATCHES,
+    ERR_TOOMANYTARGETS, ERR_UMODEUNKNOWNFLAG, ERR_UNAVAILRESOURCE,
+    ERR_UNIQOPPRIVSNEEDED, ERR_UNKNOWNCOMMAND, ERR_UNKNOWNMODE,
+    ERR_USERNOTINCHANNEL, ERR_USERONCHANNEL, ERR_USERSDISABLED,
+    ERR_USERSDONTMATCH, ERR_WASNOSUCHNICK, ERR_WILDTOPLEVEL,
+    ERR_YOUREBANNEDCREEP, ERR_YOUWILLBEBANNED, RPL_ADMINEMAIL,
+    RPL_ADMINLOC1, RPL_ADMINLOC2, RPL_ADMINME, RPL_AWAY, RPL_BANLIST,
+    RPL_BOUNCE, RPL_CHANNELMODEIS, RPL_CREATED, RPL_ENDOFBANLIST,
+    RPL_ENDOFEXCEPTLIST, RPL_ENDOFINFO, RPL_ENDOFINVITELIST,
+    RPL_ENDOFLINKS, RPL_ENDOFMOTD, RPL_ENDOFNAMES, RPL_ENDOFSTATS,
+    RPL_ENDOFUSERS, RPL_ENDOFWHO, RPL_ENDOFWHOIS, RPL_ENDOFWHOWAS,
+    RPL_EXCEPTLIST, RPL_INFO, RPL_INVITELIST, RPL_INVITING, RPL_ISON,
+    RPL_ISUPPORT, RPL_LINKS, RPL_LIST, RPL_LISTEND, RPL_LISTSTART,
+    RPL_LUSERCHANNELS, RPL_LUSERCLIENT, RPL_LUSERME, RPL_LUSEROP,
+    RPL_LUSERUNKNOWN, RPL_MOTD, RPL_MOTDSTART, RPL_MYINFO,
+    RPL_NAMREPLY, RPL_NOTOPIC, RPL_NOUSERS, RPL_NOWAWAY,
+    RPL_REHASHING, RPL_SERVLIST, RPL_SERVLISTEND, RPL_STATSCOMMANDS,
+    RPL_STATSLINKINFO, RPL_STATSOLINE, RPL_STATSUPTIME, RPL_SUMMONING,
+    RPL_TIME, RPL_TOPIC, RPL_TRACECLASS, RPL_TRACECONNECTING,
+    RPL_TRACEEND, RPL_TRACEHANDSHAKE, RPL_TRACELINK, RPL_TRACELOG,
+    RPL_TRACENEWTYPE, RPL_TRACEOPERATOR, RPL_TRACERECONNECT,
+    RPL_TRACESERVER, RPL_TRACESERVICE, RPL_TRACEUNKNOWN, RPL_TRACEUSER,
+    RPL_TRYAGAIN, RPL_UMODEIS, RPL_UNAWAY, RPL_UNIQOPIS,
+    RPL_USERHOST, RPL_USERS, RPL_USERSSTART, RPL_VERSION,
+    RPL_WELCOME, RPL_WHOISCHANNELS, RPL_WHOISIDLE, RPL_WHOISOPERATOR,
+    RPL_WHOISSERVER, RPL_WHOISUSER, RPL_WHOREPLY, RPL_WHOWASUSER,
+    RPL_YOUREOPER, RPL_YOURESERVICE, RPL_YOURHOST,
+    # fmt: on
+    numeric_to_symbolic,
+    symbolic_to_numeric,
+)
+
+
+__all__ = [
+    "CHANNEL_PREFIXES",
+    "CR",
+    "DccChat",
+    "DccChatFactory",
+    "DccFileReceive",
+    "DccFileReceiveBasic",
+    "DccSendFactory",
+    "DccSendProtocol",
+    "IRC",
+    "IRCBadMessage",
+    "IRCBadModes",
+    "IRCClient",
+    "IRCPasswordMismatch",
+    "LF",
+    "MAX_COMMAND_LENGTH",
+    "M_QUOTE",
+    "NL",
+    "NUL",
+    "SPC",
+    "ServerSupportedFeatures",
+    "UnhandledCommand",
+    "X_DELIM",
+    "X_QUOTE",
+    "assembleFormattedText",
+    "attributes",
+    "ctcpDequote",
+    "ctcpExtract",
+    "ctcpQuote",
+    "ctcpStringify",
+    "dccDescribe",
+    "dccParseAddress",
+    "fileSize",
+    "lowDequote",
+    "lowQuote",
+    "mDequoteTable",
+    "mEscape_re",
+    "mQuoteTable",
+    "numeric_to_symbolic",
+    "parseFormattedText",
+    "parseModes",
+    "parsemsg",
+    "reactor",
+    "split",
+    "stripFormatting",
+    "symbolic_to_numeric",
+    "xDequoteTable",
+    "xEscape_re",
+    "xQuoteTable",
+    # (vertically compress the huge constants list a little)
+    # fmt: off
+    "ERR_ALREADYREGISTRED", "ERR_BADCHANMASK", "ERR_BADCHANNELKEY",
+    "ERR_BADMASK", "ERR_BANLISTFULL", "ERR_BANNEDFROMCHAN",
+    "ERR_CANNOTSENDTOCHAN", "ERR_CANTKILLSERVER", "ERR_CHANNELISFULL",
+    "ERR_CHANOPRIVSNEEDED", "ERR_ERRONEUSNICKNAME", "ERR_FILEERROR",
+    "ERR_INVITEONLYCHAN", "ERR_KEYSET", "ERR_NEEDMOREPARAMS",
+    "ERR_NICKCOLLISION", "ERR_NICKNAMEINUSE", "ERR_NOADMININFO",
+    "ERR_NOCHANMODES", "ERR_NOLOGIN", "ERR_NOMOTD", "ERR_NONICKNAMEGIVEN",
+    "ERR_NOOPERHOST", "ERR_NOORIGIN", "ERR_NOPERMFORHOST", "ERR_NOPRIVILEGES",
+    "ERR_NORECIPIENT", "ERR_NOSERVICEHOST", "ERR_NOSUCHCHANNEL",
+    "ERR_NOSUCHNICK", "ERR_NOSUCHSERVER", "ERR_NOSUCHSERVICE",
+    "ERR_NOTEXTTOSEND", "ERR_NOTONCHANNEL", "ERR_NOTOPLEVEL",
+    "ERR_NOTREGISTERED", "ERR_PASSWDMISMATCH", "ERR_RESTRICTED",
+    "ERR_SUMMONDISABLED", "ERR_TOOMANYCHANNELS", "ERR_TOOMANYMATCHES",
+    "ERR_TOOMANYTARGETS", "ERR_UMODEUNKNOWNFLAG", "ERR_UNAVAILRESOURCE",
+    "ERR_UNIQOPPRIVSNEEDED", "ERR_UNKNOWNCOMMAND", "ERR_UNKNOWNMODE",
+    "ERR_USERNOTINCHANNEL", "ERR_USERONCHANNEL", "ERR_USERSDISABLED",
+    "ERR_USERSDONTMATCH", "ERR_WASNOSUCHNICK", "ERR_WILDTOPLEVEL",
+    "ERR_YOUREBANNEDCREEP", "ERR_YOUWILLBEBANNED", "RPL_ADMINEMAIL",
+    "RPL_ADMINLOC1", "RPL_ADMINLOC2", "RPL_ADMINME", "RPL_AWAY", "RPL_BANLIST",
+    "RPL_BOUNCE", "RPL_CHANNELMODEIS", "RPL_CREATED", "RPL_ENDOFBANLIST",
+    "RPL_ENDOFEXCEPTLIST", "RPL_ENDOFINFO", "RPL_ENDOFINVITELIST",
+    "RPL_ENDOFLINKS", "RPL_ENDOFMOTD", "RPL_ENDOFNAMES", "RPL_ENDOFSTATS",
+    "RPL_ENDOFUSERS", "RPL_ENDOFWHO", "RPL_ENDOFWHOIS", "RPL_ENDOFWHOWAS",
+    "RPL_EXCEPTLIST", "RPL_INFO", "RPL_INVITELIST", "RPL_INVITING", "RPL_ISON",
+    "RPL_ISUPPORT", "RPL_LINKS", "RPL_LIST", "RPL_LISTEND", "RPL_LISTSTART",
+    "RPL_LUSERCHANNELS", "RPL_LUSERCLIENT", "RPL_LUSERME", "RPL_LUSEROP",
+    "RPL_LUSERUNKNOWN", "RPL_MOTD", "RPL_MOTDSTART", "RPL_MYINFO",
+    "RPL_NAMREPLY", "RPL_NOTOPIC", "RPL_NOUSERS", "RPL_NOWAWAY",
+    "RPL_REHASHING", "RPL_SERVLIST", "RPL_SERVLISTEND", "RPL_STATSCOMMANDS",
+    "RPL_STATSLINKINFO", "RPL_STATSOLINE", "RPL_STATSUPTIME", "RPL_SUMMONING",
+    "RPL_TIME", "RPL_TOPIC", "RPL_TRACECLASS", "RPL_TRACECONNECTING",
+    "RPL_TRACEEND", "RPL_TRACEHANDSHAKE", "RPL_TRACELINK", "RPL_TRACELOG",
+    "RPL_TRACENEWTYPE", "RPL_TRACEOPERATOR", "RPL_TRACERECONNECT",
+    "RPL_TRACESERVER", "RPL_TRACESERVICE", "RPL_TRACEUNKNOWN", "RPL_TRACEUSER",
+    "RPL_TRYAGAIN", "RPL_UMODEIS", "RPL_UNAWAY", "RPL_UNIQOPIS",
+    "RPL_USERHOST", "RPL_USERS", "RPL_USERSSTART", "RPL_VERSION",
+    "RPL_WELCOME", "RPL_WHOISCHANNELS", "RPL_WHOISIDLE", "RPL_WHOISOPERATOR",
+    "RPL_WHOISSERVER", "RPL_WHOISUSER", "RPL_WHOREPLY", "RPL_WHOWASUSER",
+    "RPL_YOUREOPER", "RPL_YOURESERVICE", "RPL_YOURHOST",
+    # fmt: on
+]
 
 NUL = chr(0)
 CR = chr(0o15)
 NL = chr(0o12)
 LF = NL
-SPC = chr(0o40)
 
 # This includes the CRLF terminator characters.
 MAX_COMMAND_LENGTH = 512
@@ -82,19 +221,16 @@ class IRCBadModes(ValueError):
     """
 
 
-def parsemsg(s):
+def parsemsg(s: str) -> tuple[str, str, list[str]]:
     """
     Breaks a message from an IRC server into its prefix, command, and
     arguments.
 
     @param s: The message to break.
-    @type s: L{bytes}
 
     @return: A tuple of (prefix, command, args).
-    @rtype: L{tuple}
     """
     prefix = ""
-    trailing = []
     if not s:
         raise IRCBadMessage("Empty line.")
     if s[0:1] == ":":
@@ -190,7 +326,9 @@ class _CommandDispatcherMixin:
         return method(commandName, *args)
 
 
-def parseModes(modes, params, paramModes=("", "")):
+def parseModes(
+    modes: str, params: list[str], paramModes: tuple[str, str] = ("", "")
+) -> tuple[list[tuple[str, str | None]], list[tuple[str, str | None]]]:
     """
     Parse an IRC mode string.
 
@@ -199,19 +337,16 @@ def parseModes(modes, params, paramModes=("", "")):
     is the mode character, and param is the parameter passed for that mode, or
     L{None} if no parameter is required.
 
-    @type modes: C{str}
     @param modes: Modes string to parse.
 
-    @type params: C{list}
     @param params: Parameters specified along with L{modes}.
 
-    @type paramModes: C{(str, str)}
-    @param paramModes: A pair of strings (C{(add, remove)}) that indicate which modes take
-        parameters when added or removed.
+    @param paramModes: A pair of strings (C{(add, remove)}) that indicate which
+        modes take parameters when added or removed.
 
     @returns: Two lists of mode changes, one for modes added and the other for
-        modes removed respectively, mode changes in each list are represented as
-        C{(mode, param)}.
+        modes removed respectively, mode changes in each list are represented
+        as C{(mode, param)}.
     """
     if len(modes) == 0:
         raise IRCBadModes("Empty mode string")
@@ -219,9 +354,12 @@ def parseModes(modes, params, paramModes=("", "")):
     if modes[0] not in "+-":
         raise IRCBadModes(f"Malformed modes string: {modes!r}")
 
-    changes = ([], [])
+    changes: tuple[list[tuple[str, str | None]], list[tuple[str, str | None]]] = (
+        [],
+        [],
+    )
 
-    direction = None
+    direction = 0
     count = -1
     for ch in modes:
         if ch in "+-":
@@ -269,12 +407,11 @@ class IRC(protocol.Protocol):
         if self.hostname is None:
             self.hostname = socket.getfqdn()
 
-    def sendLine(self, line):
+    def sendLine(self, line: str) -> None:
         line = line + CR + LF
-        if isinstance(line, str):
-            useEncoding = self.encoding if self.encoding else "utf-8"
-            line = line.encode(useEncoding)
-        self.transport.write(line)
+        useEncoding = self.encoding if self.encoding else "utf-8"
+        assert self.transport is not None, "transport must exist to send lines"
+        self.transport.write(line.encode(useEncoding))
 
     def sendMessage(self, command, *parameter_list, **prefix):
         """
@@ -408,7 +545,7 @@ class IRC(protocol.Protocol):
             .replace("\n", "\\n")
         )
 
-    def dataReceived(self, data):
+    def dataReceived(self, data: bytes | str) -> None:
         """
         This hack is to support mIRC, which sends LF only, even though the RFC
         says CRLF.  (Also, the flexibility of LineReceiver to turn "line mode"
@@ -454,20 +591,17 @@ class IRC(protocol.Protocol):
         assert self.transport is not None
         self.transport.loseConnection()
 
-    def handleCommand(self, command, prefix, params):
+    def handleCommand(self, command: str, prefix: str, params: list[str]) -> None:
         """
         Determine the function to call for the given command and call it with
         the given arguments.
 
         @param command: The IRC command to determine the function for.
-        @type command: L{bytes}
 
         @param prefix: The prefix of the IRC message (as returned by
             L{parsemsg}).
-        @type prefix: L{bytes}
 
         @param params: A list of parameters to call the function with.
-        @type params: L{list}
         """
         method = getattr(self, "irc_%s" % command, None)
         try:
@@ -478,7 +612,7 @@ class IRC(protocol.Protocol):
         except BaseException:
             log.deferr()
 
-    def irc_unknown(self, prefix, command, params):
+    def irc_unknown(self, prefix: str, command: str, params: list[str]) -> None:
         """
         Called by L{handleCommand} on a command that doesn't have a defined
         handler. Subclasses should override this method.
@@ -1170,11 +1304,9 @@ class IRCClient(basic.LineReceiver):
         the user (and never should be set by the client)."
     @ivar fingerReply: Sent in reply to a C{FINGER} CTCP query.  If L{None}, no
         FINGER reply will be sent.
-    @type fingerReply: Callable or String
 
     @ivar versionName: CTCP VERSION reply, client name.  If L{None}, no VERSION
         reply will be sent.
-    @type versionName: C{str}, or None.
     @ivar versionNum: CTCP VERSION reply, client version.
     @type versionNum: C{str}, or None.
     @ivar versionEnv: CTCP VERSION reply, environment the client is running in.
@@ -1232,17 +1364,17 @@ class IRCClient(basic.LineReceiver):
     username = None
     ### Responses to various CTCP queries.
 
-    userinfo = None
+    userinfo: str | None = None
     # fingerReply is a callable returning a string, or a str()able object.
-    fingerReply = None
-    versionName = None
+    fingerReply: Callable[[], str] | str | None = None
+    versionName: str | None = None
     versionNum = None
     versionEnv = None
 
     sourceURL = "http://twistedmatrix.com/downloads/"
 
     dcc_destdir = "."
-    dcc_sessions = None
+    dcc_sessions: list[DccChatFactory] | None = None
 
     # If this is false, no attempt will be made to identify
     # ourself to the server.
@@ -1348,20 +1480,22 @@ class IRCClient(basic.LineReceiver):
         @param info: A string describing what software the server is running, probably.
         """
 
-    def myInfo(self, servername, version, umodes, cmodes):
+    def myInfo(
+        self,
+        servername: str | None,
+        version: str | None,
+        umodes: str | None,
+        cmodes: str | None,
+    ) -> None:
         """
         Called with information about the server, usually at logon.
 
-        @type servername: C{str}
         @param servername: The hostname of this server.
 
-        @type version: C{str}
         @param version: A description of what software this server runs.
 
-        @type umodes: C{str}
         @param umodes: All the available user modes.
 
-        @type cmodes: C{str}
         @param cmodes: All the available channel modes.
         """
 
@@ -1453,31 +1587,27 @@ class IRCClient(basic.LineReceiver):
             response to something it received.
         """
 
-    def modeChanged(self, user, channel, set, modes, args):
+    def modeChanged(
+        self, user: str, channel: str, set: bool | int, modes: str, args: tuple[str]
+    ) -> None:
         """
         Called when users or channel's modes are changed.
 
-        @type user: C{str}
         @param user: The user and hostmask which instigated this change.
 
-        @type channel: C{str}
-        @param channel: The channel where the modes are changed. If args is
-        empty the channel for which the modes are changing. If the changes are
-        at server level it could be equal to C{user}.
+        @param channel: The channel where the modes are changed.  If args is
+            empty the channel for which the modes are changing.  If the changes
+            are at server level it could be equal to C{user}.
 
-        @type set: C{bool} or C{int}
         @param set: True if the mode(s) is being added, False if it is being
-        removed. If some modes are added and others removed at the same time
-        this function will be called twice, the first time with all the added
-        modes, the second with the removed ones. (To change this behaviour
-        override the irc_MODE method)
+            removed.  If some modes are added and others removed at the same
+            time this function will be called twice, the first time with all
+            the added modes, the second with the removed ones.  (To change this
+            behaviour override the irc_MODE method)
 
-        @type modes: C{str}
         @param modes: The mode or modes which are being changed.
 
-        @type args: C{tuple}
-        @param args: Any additional information required for the mode
-        change.
+        @param args: Any additional information required for the mode change.
         """
 
     def pong(self, user, secs):
@@ -1911,7 +2041,7 @@ class IRCClient(basic.LineReceiver):
         """
         self.ctcpMakeQuery(channel, [("ACTION", action)])
 
-    _pings = None
+    _pings: dict[tuple[str, str | None], float] | None = None
     _MAX_PINGRING = 12
 
     def ping(self, user, text=None):
@@ -1937,7 +2067,7 @@ class IRCClient(basic.LineReceiver):
             for i in range(excess):
                 del self._pings[byValue[i][1]]
 
-    def dccSend(self, user, file):
+    def dccSend(self, user: str, file: IO[bytes]) -> None:
         """
         This is supposed to send a user a file directly.  This generally
         doesn't work on any client, and this method is included only for
@@ -1951,7 +2081,7 @@ class IRCClient(basic.LineReceiver):
             "(and stop accepting once we've made a single connection.)"
         )
 
-    def dccResume(self, user, fileName, port, resumePos):
+    def dccResume(self, user: str, fileName: str, port: int, resumePos: int) -> None:
         """
         Send a DCC RESUME request to another user.
         """
@@ -1967,7 +2097,7 @@ class IRCClient(basic.LineReceiver):
     ### You might want to fiddle with these,
     ### but it is safe to leave them alone.
 
-    def irc_ERR_NICKNAMEINUSE(self, prefix, params):
+    def irc_ERR_NICKNAMEINUSE(self, prefix: str, params: list[str]) -> None:
         """
         Called when we try to register or change to a nickname that is already
         taken.
@@ -1988,7 +2118,7 @@ class IRCClient(basic.LineReceiver):
         """
         return nickname + "_"
 
-    def irc_ERR_ERRONEUSNICKNAME(self, prefix, params):
+    def irc_ERR_ERRONEUSNICKNAME(self, prefix: str, params: list[str]) -> None:
         """
         Called when we try to register or change to an illegal nickname.
 
@@ -2002,13 +2132,13 @@ class IRCClient(basic.LineReceiver):
         if not self._registered:
             self.setNick(self.erroneousNickFallback)
 
-    def irc_ERR_PASSWDMISMATCH(self, prefix, params):
+    def irc_ERR_PASSWDMISMATCH(self, prefix: str, params: list[str]) -> None:
         """
         Called when the login was incorrect.
         """
         raise IRCPasswordMismatch("Password Incorrect.")
 
-    def irc_RPL_WELCOME(self, prefix, params):
+    def irc_RPL_WELCOME(self, prefix: str, params: list[str]) -> None:
         """
         Called when we have received the welcome from the server.
         """
@@ -2018,7 +2148,7 @@ class IRCClient(basic.LineReceiver):
         self.signedOn()
         self.startHeartbeat()
 
-    def irc_JOIN(self, prefix, params):
+    def irc_JOIN(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user joins a channel.
         """
@@ -2029,7 +2159,7 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userJoined(nick, channel)
 
-    def irc_PART(self, prefix, params):
+    def irc_PART(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user leaves a channel.
         """
@@ -2040,14 +2170,14 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userLeft(nick, channel)
 
-    def irc_QUIT(self, prefix, params):
+    def irc_QUIT(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user has quit.
         """
         nick = prefix.split("!")[0]
         self.userQuit(nick, params[0])
 
-    def irc_MODE(self, user, params):
+    def irc_MODE(self, user: str, params: list[str]) -> None:
         """
         Parse a server mode change message.
         """
@@ -2073,20 +2203,22 @@ class IRCClient(basic.LineReceiver):
             )
         else:
             if added:
-                modes, params = zip(*added)
-                self.modeChanged(user, channel, True, "".join(modes), params)
+                addedModes, addedParams = zip(*added)
+                self.modeChanged(user, channel, True, "".join(addedModes), addedParams)
 
             if removed:
-                modes, params = zip(*removed)
-                self.modeChanged(user, channel, False, "".join(modes), params)
+                removedModes, removedParams = zip(*removed)
+                self.modeChanged(
+                    user, channel, False, "".join(removedModes), removedParams
+                )
 
-    def irc_PING(self, prefix, params):
+    def irc_PING(self, prefix: str, params: list[str]) -> None:
         """
         Called when some has pinged us.
         """
         self.sendLine("PONG %s" % params[-1])
 
-    def irc_PRIVMSG(self, prefix, params):
+    def irc_PRIVMSG(self, prefix: str, params: list[str]) -> None:
         """
         Called when we get a message.
         """
@@ -2110,7 +2242,7 @@ class IRCClient(basic.LineReceiver):
 
         self.privmsg(user, channel, message)
 
-    def irc_NOTICE(self, prefix, params):
+    def irc_NOTICE(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user gets a notice.
         """
@@ -2130,7 +2262,7 @@ class IRCClient(basic.LineReceiver):
 
         self.noticed(user, channel, message)
 
-    def irc_NICK(self, prefix, params):
+    def irc_NICK(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user changes their nickname.
         """
@@ -2140,7 +2272,7 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userRenamed(nick, params[0])
 
-    def irc_KICK(self, prefix, params):
+    def irc_KICK(self, prefix: str, params: list[str]) -> None:
         """
         Called when a user is kicked from a channel.
         """
@@ -2154,7 +2286,7 @@ class IRCClient(basic.LineReceiver):
         else:
             self.userKicked(kicked, channel, kicker, message)
 
-    def irc_TOPIC(self, prefix, params):
+    def irc_TOPIC(self, prefix: str, params: list[str]) -> None:
         """
         Someone in the channel set the topic.
         """
@@ -2163,7 +2295,7 @@ class IRCClient(basic.LineReceiver):
         newtopic = params[1]
         self.topicUpdated(user, channel, newtopic)
 
-    def irc_RPL_TOPIC(self, prefix, params):
+    def irc_RPL_TOPIC(self, prefix: str, params: list[str]) -> None:
         """
         Called when the topic for a channel is initially reported or when it
         subsequently changes.
@@ -2173,25 +2305,25 @@ class IRCClient(basic.LineReceiver):
         newtopic = params[2]
         self.topicUpdated(user, channel, newtopic)
 
-    def irc_RPL_NOTOPIC(self, prefix, params):
+    def irc_RPL_NOTOPIC(self, prefix: str, params: list[str]) -> None:
         user = prefix.split("!")[0]
         channel = params[1]
         newtopic = ""
         self.topicUpdated(user, channel, newtopic)
 
-    def irc_RPL_MOTDSTART(self, prefix, params):
+    def irc_RPL_MOTDSTART(self, prefix: str, params: list[str]) -> None:
         if params[-1].startswith("- "):
             params[-1] = params[-1][2:]
         self.motd = [params[-1]]
 
-    def irc_RPL_MOTD(self, prefix, params):
+    def irc_RPL_MOTD(self, prefix: str, params: list[str]) -> None:
         if params[-1].startswith("- "):
             params[-1] = params[-1][2:]
         if self.motd is None:
             self.motd = []
         self.motd.append(params[-1])
 
-    def irc_RPL_ENDOFMOTD(self, prefix, params):
+    def irc_RPL_ENDOFMOTD(self, prefix: str, params: list[str]) -> None:
         """
         I{RPL_ENDOFMOTD} indicates the end of the message of the day
         messages.  Deliver the accumulated lines to C{receivedMOTD}.
@@ -2200,22 +2332,20 @@ class IRCClient(basic.LineReceiver):
         self.motd = None
         self.receivedMOTD(motd)
 
-    def irc_RPL_CREATED(self, prefix, params):
+    def irc_RPL_CREATED(self, prefix: str, params: list[str]) -> None:
         self.created(params[1])
 
-    def irc_RPL_YOURHOST(self, prefix, params):
+    def irc_RPL_YOURHOST(self, prefix: str, params: list[str]) -> None:
         self.yourHost(params[1])
 
-    def irc_RPL_MYINFO(self, prefix, params):
-        info = params[1].split(None, 3)
-        while len(info) < 4:
-            info.append(None)
-        self.myInfo(*info)
+    def irc_RPL_MYINFO(self, prefix: str, params: list[str]) -> None:
+        info: list[str] = params[1].split(None, 3)
+        self.myInfo(*info, *([None] * (4 - len(info))))
 
-    def irc_RPL_BOUNCE(self, prefix, params):
+    def irc_RPL_BOUNCE(self, prefix: str, params: list[str]) -> None:
         self.bounce(params[1])
 
-    def irc_RPL_ISUPPORT(self, prefix, params):
+    def irc_RPL_ISUPPORT(self, prefix: str, params: list[str]) -> None:
         args = params[1:-1]
         # Several ISUPPORT messages, in no particular order, may be sent
         # to the client at any given point in time (usually only on connect,
@@ -2224,31 +2354,38 @@ class IRCClient(basic.LineReceiver):
         self.supported.parse(args)
         self.isupport(args)
 
-    def irc_RPL_LUSERCLIENT(self, prefix, params):
+    def irc_RPL_LUSERCLIENT(self, prefix: str, params: list[str]) -> None:
         self.luserClient(params[1])
 
-    def irc_RPL_LUSEROP(self, prefix, params):
+    def irc_RPL_LUSEROP(self, prefix: str, params: list[str]) -> None:
         try:
             self.luserOp(int(params[1]))
         except ValueError:
             pass
 
-    def irc_RPL_LUSERCHANNELS(self, prefix, params):
+    def irc_RPL_LUSERCHANNELS(self, prefix: str, params: list[str]) -> None:
         try:
             self.luserChannels(int(params[1]))
         except ValueError:
             pass
 
-    def irc_RPL_LUSERME(self, prefix, params):
+    def irc_RPL_LUSERME(self, prefix: str, params: list[str]) -> None:
         self.luserMe(params[1])
 
-    def irc_unknown(self, prefix, command, params):
-        pass
+    def irc_unknown(self, prefix: str, command: str, params: list[str]) -> None:
+        """
+        L{IRCClient} silently discards unknown IRC commands.
+        """
 
     ### Receiving a CTCP query from another party
     ### It is safe to leave these alone.
 
-    def ctcpQuery(self, user, channel, messages):
+    def ctcpQuery(
+        self,
+        user: str,
+        channel: str,
+        messages: list[tuple[str, str | None]],
+    ) -> None:
         """
         Dispatch method for any CTCP queries received.
 
@@ -2265,7 +2402,9 @@ class IRCClient(basic.LineReceiver):
                     self.ctcpUnknownQuery(user, channel, tag, data)
             seen.add(tag)
 
-    def ctcpUnknownQuery(self, user, channel, tag, data):
+    def ctcpUnknownQuery(
+        self, user: str, channel: str, tag: str, data: str | None
+    ) -> None:
         """
         Fallback handler for unrecognized CTCP queries.
 
@@ -2274,14 +2413,14 @@ class IRCClient(basic.LineReceiver):
         """
         log.msg(f"Unknown CTCP query from {user!r}: {tag!r} {data!r}")
 
-    def ctcpQuery_ACTION(self, user, channel, data):
+    def ctcpQuery_ACTION(self, user: str, channel: str, data: str | None) -> None:
         self.action(user, channel, data)
 
-    def ctcpQuery_PING(self, user, channel, data):
+    def ctcpQuery_PING(self, user: str, channel: str, data: str | None) -> None:
         nick = user.split("!")[0]
         self.ctcpMakeReply(nick, [("PING", data)])
 
-    def ctcpQuery_FINGER(self, user, channel, data):
+    def ctcpQuery_FINGER(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a FINGER query?")
         if not self.fingerReply:
@@ -2295,7 +2434,7 @@ class IRCClient(basic.LineReceiver):
         nick = user.split("!")[0]
         self.ctcpMakeReply(nick, [("FINGER", reply)])
 
-    def ctcpQuery_VERSION(self, user, channel, data):
+    def ctcpQuery_VERSION(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a VERSION query?")
 
@@ -2316,7 +2455,7 @@ class IRCClient(basic.LineReceiver):
                 ],
             )
 
-    def ctcpQuery_SOURCE(self, user, channel, data):
+    def ctcpQuery_SOURCE(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a SOURCE query?")
         if self.sourceURL:
@@ -2327,14 +2466,14 @@ class IRCClient(basic.LineReceiver):
             # of bringing it into the 21st century by sending a URL instead.
             self.ctcpMakeReply(nick, [("SOURCE", self.sourceURL), ("SOURCE", None)])
 
-    def ctcpQuery_USERINFO(self, user, channel, data):
+    def ctcpQuery_USERINFO(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a USERINFO query?")
         if self.userinfo:
             nick = user.split("!")[0]
             self.ctcpMakeReply(nick, [("USERINFO", self.userinfo)])
 
-    def ctcpQuery_CLIENTINFO(self, user, channel, data):
+    def ctcpQuery_CLIENTINFO(self, user: str, channel: str, data: str | None) -> None:
         """
         A master index of what CTCP tags this client knows.
 
@@ -2368,13 +2507,13 @@ class IRCClient(basic.LineReceiver):
             doc = getattr(method, "__doc__", "")
             self.ctcpMakeReply(nick, [("CLIENTINFO", doc)])
 
-    def ctcpQuery_ERRMSG(self, user, channel, data):
+    def ctcpQuery_ERRMSG(self, user: str, channel: str, data: str | None) -> None:
         # Yeah, this seems strange, but that's what the spec says to do
         # when faced with an ERRMSG query (not a reply).
         nick = user.split("!")[0]
         self.ctcpMakeReply(nick, [("ERRMSG", "%s :No error has occurred." % data)])
 
-    def ctcpQuery_TIME(self, user, channel, data):
+    def ctcpQuery_TIME(self, user: str, channel: str, data: str | None) -> None:
         if data is not None:
             self.quirkyMessage(f"Why did {user} send '{data}' with a TIME query?")
         nick = user.split("!")[0]
@@ -2382,7 +2521,7 @@ class IRCClient(basic.LineReceiver):
             nick, [("TIME", ":%s" % time.asctime(time.localtime(time.time())))]
         )
 
-    def ctcpQuery_DCC(self, user, channel, data):
+    def ctcpQuery_DCC(self, user: str, channel: str, data: str | None) -> None:
         """
         Initiate a Direct Client Connection
 
@@ -2398,13 +2537,15 @@ class IRCClient(basic.LineReceiver):
 
         if not data:
             return
-        dcctype = data.split(None, 1)[0].upper()
-        handler = getattr(self, "dcc_" + dcctype, None)
+        dcctype, *handlerData = data.split(None, 1)
+        dcctype = dcctype.upper()
+        handler: Callable[[str, str, str], None] | None = getattr(
+            self, "dcc_" + dcctype, None
+        )
         if handler:
             if self.dcc_sessions is None:
                 self.dcc_sessions = []
-            data = data[len(dcctype) + 1 :]
-            handler(user, channel, data)
+            handler(user, channel, "" if not handlerData else handlerData[0])
         else:
             nick = user.split("!")[0]
             self.ctcpMakeReply(
@@ -2413,70 +2554,71 @@ class IRCClient(basic.LineReceiver):
             )
             self.quirkyMessage(f"{user} offered unknown DCC type {dcctype}")
 
-    def dcc_SEND(self, user, channel, data):
+    def dcc_SEND(self, user: str, channel: str, data: str) -> None:
         # Use shlex.split for those who send files with spaces in the names.
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC SEND request: {data!r}")
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC SEND request: {dataList!r}")
 
-        (filename, address, port) = data[:3]
+        (filename, address, portStr) = dataList[:3]
 
         address = dccParseAddress(address)
         try:
-            port = int(port)
+            port = int(portStr)
         except ValueError:
-            raise IRCBadMessage(f"Indecipherable port {port!r}")
+            raise IRCBadMessage(f"Indecipherable port {portStr!r}")
 
         size = -1
-        if len(data) >= 4:
+        if len(dataList) >= 4:
             try:
-                size = int(data[3])
+                size = int(dataList[3])
             except ValueError:
                 pass
 
-        # XXX Should we bother passing this data?
-        self.dccDoSend(user, address, port, filename, size, data)
+        # XXX Should we bother passing this dataList?
+        self.dccDoSend(user, address, port, filename, size, dataList)
 
-    def dcc_ACCEPT(self, user, channel, data):
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC SEND ACCEPT request: {data!r}")
-        (filename, port, resumePos) = data[:3]
+    def dcc_ACCEPT(self, user: str, channel: str, data: str) -> None:
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC SEND ACCEPT request: {dataList!r}")
+        (filename, portStr, resumePosStr) = dataList[:3]
         try:
-            port = int(port)
-            resumePos = int(resumePos)
+            port = int(portStr)
+            resumePos = int(resumePosStr)
         except ValueError:
+            # XXX log something?
             return
 
         self.dccDoAcceptResume(user, filename, port, resumePos)
 
-    def dcc_RESUME(self, user, channel, data):
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC SEND RESUME request: {data!r}")
-        (filename, port, resumePos) = data[:3]
+    def dcc_RESUME(self, user: str, channel: str, data: str) -> None:
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC SEND RESUME request: {dataList!r}")
+        (filename, portStr, resumePosStr) = dataList[:3]
         try:
-            port = int(port)
-            resumePos = int(resumePos)
+            port = int(portStr)
+            resumePos = int(resumePosStr)
         except ValueError:
             return
 
         self.dccDoResume(user, filename, port, resumePos)
 
-    def dcc_CHAT(self, user, channel, data):
-        data = shlex.split(data)
-        if len(data) < 3:
-            raise IRCBadMessage(f"malformed DCC CHAT request: {data!r}")
+    def dcc_CHAT(self, user: str, channel: str, data: str) -> None:
+        dataList = shlex.split(data)
+        if len(dataList) < 3:
+            raise IRCBadMessage(f"malformed DCC CHAT request: {dataList!r}")
 
-        (filename, address, port) = data[:3]
+        (filename, address, portStr) = dataList[:3]
 
         address = dccParseAddress(address)
         try:
-            port = int(port)
+            port = int(portStr)
         except ValueError:
-            raise IRCBadMessage(f"Indecipherable port {port!r}")
+            raise IRCBadMessage(f"Indecipherable port {portStr!r}")
 
-        self.dccDoChat(user, channel, address, port, data)
+        self.dccDoChat(user, channel, address, port, dataList)
 
     ### The dccDo methods are the slightly higher-level siblings of
     ### common dcc_ methods; the arguments have been parsed for them.
@@ -2573,7 +2715,9 @@ class IRCClient(basic.LineReceiver):
 
     ### client CTCP query commands
 
-    def ctcpMakeQuery(self, user, messages):
+    def ctcpMakeQuery(
+        self, user: str, messages: list[tuple[str, str | list[object] | None]]
+    ) -> None:
         """
         Send one or more C{extended messages} as a CTCP query.
 
@@ -2585,18 +2729,25 @@ class IRCClient(basic.LineReceiver):
     ### Receiving a response to a CTCP query (presumably to one we made)
     ### You may want to add methods here, or override UnknownReply.
 
-    def ctcpReply(self, user, channel, messages):
+    def ctcpReply(
+        self,
+        user: str,
+        channel: str,
+        messages: list[tuple[str, str | None]],
+    ) -> None:
         """
         Dispatch method for any CTCP replies received.
         """
         for m in messages:
-            method = getattr(self, "ctcpReply_%s" % m[0], None)
+            method: Callable[[str, str, str | None], None] | None = getattr(
+                self, "ctcpReply_%s" % m[0], None
+            )
             if method:
                 method(user, channel, m[1])
             else:
                 self.ctcpUnknownReply(user, channel, m[0], m[1])
 
-    def ctcpReply_PING(self, user, channel, data):
+    def ctcpReply_PING(self, user: str, channel: str, data: str | None) -> None:
         nick = user.split("!", 1)[0]
         if (not self._pings) or ((nick, data) not in self._pings):
             raise IRCBadMessage(f"Bogus PING response from {user}: {data}")
@@ -2604,21 +2755,19 @@ class IRCClient(basic.LineReceiver):
         t0 = self._pings[(nick, data)]
         self.pong(user, time.time() - t0)
 
-    def ctcpUnknownReply(self, user, channel, tag, data):
+    def ctcpUnknownReply(
+        self, user: str, channel: str, tag: str, data: str | None
+    ) -> None:
         """
         Called when a fitting ctcpReply_ method is not found.
 
         @param user: The hostmask of the user.
-        @type user: L{bytes}
 
         @param channel: The name of the IRC channel.
-        @type channel: L{bytes}
 
         @param tag: The CTCP request tag for which no fitting method is found.
-        @type tag: L{bytes}
 
         @param data: The CTCP message.
-        @type data: L{bytes}
         """
         # FIXME:7560:
         # Add code for handling arbitrary queries and not treat them as
@@ -2629,7 +2778,9 @@ class IRCClient(basic.LineReceiver):
     ### Error handlers
     ### You may override these with something more appropriate to your UI.
 
-    def badMessage(self, line, excType, excValue, tb):
+    def badMessage(
+        self, line: str, excType: type, excValue: BaseException, tb: TracebackType
+    ) -> None:
         """
         When I get a message that's so broken I can't use it.
 
@@ -2668,24 +2819,23 @@ class IRCClient(basic.LineReceiver):
         if self.performLogin:
             self.register(self.nickname)
 
-    def dataReceived(self, data):
+    def dataReceived(self, data: bytes | str) -> None:
+        # allowing `str` is an artifact of old tests
         if isinstance(data, str):
             data = data.encode("utf-8")
         data = data.replace(b"\r", b"")
         basic.LineReceiver.dataReceived(self, data)
 
-    def lineReceived(self, line):
-        if isinstance(line, bytes):
-            line = line.decode("utf-8")
-
-        line = lowDequote(line)
+    def lineReceived(self, line: bytes | str) -> None:
+        lineStr = line.decode("utf-8") if isinstance(line, bytes) else line
+        lineStr = lowDequote(lineStr)
         try:
-            prefix, command, params = parsemsg(line)
+            prefix, command, params = parsemsg(lineStr)
             if command in numeric_to_symbolic:
                 command = numeric_to_symbolic[command]
             self.handleCommand(command, prefix, params)
         except IRCBadMessage:
-            self.badMessage(line, *sys.exc_info())
+            self.badMessage(lineStr, *sys.exc_info())
 
     def getUserModeParams(self):
         """
@@ -2717,22 +2867,21 @@ class IRCClient(basic.LineReceiver):
             params[0] += chanmodes.get("setParam", "")
         return params
 
-    def handleCommand(self, command, prefix, params):
+    def handleCommand(self, command: str, prefix: str, params: list[str]) -> None:
         """
         Determine the function to call for the given command and call it with
         the given arguments.
 
         @param command: The IRC command to determine the function for.
-        @type command: L{bytes}
 
         @param prefix: The prefix of the IRC message (as returned by
             L{parsemsg}).
-        @type prefix: L{bytes}
 
         @param params: A list of parameters to call the function with.
-        @type params: L{list}
         """
-        method = getattr(self, "irc_%s" % command, None)
+        method: Callable[[str, list[str]], None] | None = getattr(
+            self, "irc_%s" % command, None
+        )
         try:
             if method is not None:
                 method(prefix, params)
@@ -2746,514 +2895,6 @@ class IRCClient(basic.LineReceiver):
         dct["dcc_sessions"] = None
         dct["_pings"] = None
         return dct
-
-
-def dccParseAddress(address):
-    if "." in address:
-        pass
-    else:
-        try:
-            address = int(address)
-        except ValueError:
-            raise IRCBadMessage(f"Indecipherable address {address!r}")
-        else:
-            address = (
-                (address >> 24) & 0xFF,
-                (address >> 16) & 0xFF,
-                (address >> 8) & 0xFF,
-                address & 0xFF,
-            )
-            address = ".".join(map(str, address))
-    return address
-
-
-class DccFileReceiveBasic(protocol.Protocol, styles.Ephemeral):
-    """
-    Bare protocol to receive a Direct Client Connection SEND stream.
-
-    This does enough to keep the other guy talking, but you'll want to extend
-    my dataReceived method to *do* something with the data I get.
-
-    @ivar bytesReceived: An integer representing the number of bytes of data
-        received.
-    @type bytesReceived: L{int}
-    """
-
-    bytesReceived = 0
-
-    def __init__(self, resumeOffset=0):
-        """
-        @param resumeOffset: An integer representing the amount of bytes from
-            where the transfer of data should be resumed.
-        @type resumeOffset: L{int}
-        """
-        self.bytesReceived = resumeOffset
-        self.resume = resumeOffset != 0
-
-    def dataReceived(self, data):
-        """
-        See: L{protocol.Protocol.dataReceived}
-
-        Warning: This just acknowledges to the remote host that the data has
-        been received; it doesn't I{do} anything with the data, so you'll want
-        to override this.
-        """
-        self.bytesReceived = self.bytesReceived + len(data)
-        self.transport.write(struct.pack("!i", self.bytesReceived))
-
-
-class DccSendProtocol(protocol.Protocol, styles.Ephemeral):
-    """
-    Protocol for an outgoing Direct Client Connection SEND.
-
-    @ivar blocksize: An integer representing the size of an individual block of
-        data.
-    @type blocksize: L{int}
-
-    @ivar file: The file to be sent.  This can be either a file object or
-        simply the name of the file.
-    @type file: L{file} or L{bytes}
-
-    @ivar bytesSent: An integer representing the number of bytes sent.
-    @type bytesSent: L{int}
-
-    @ivar completed: An integer representing whether the transfer has been
-        completed or not.
-    @type completed: L{int}
-
-    @ivar connected: An integer representing whether the connection has been
-        established or not.
-    @type connected: L{int}
-    """
-
-    blocksize = 1024
-    file = None
-    bytesSent = 0
-    completed = 0
-    connected = 0
-
-    def __init__(self, file):
-        if type(file) is str:
-            self.file = open(file)
-
-    def connectionMade(self):
-        self.connected = 1
-        self.sendBlock()
-
-    def dataReceived(self, data):
-        # XXX: Do we need to check to see if len(data) != fmtsize?
-
-        bytesShesGot = struct.unpack("!I", data)
-        if bytesShesGot < self.bytesSent:
-            # Wait for her.
-            # XXX? Add some checks to see if we've stalled out?
-            return
-        elif bytesShesGot > self.bytesSent:
-            # self.transport.log("DCC SEND %s: She says she has %d bytes "
-            #                    "but I've only sent %d.  I'm stopping "
-            #                    "this screwy transfer."
-            #                    % (self.file,
-            #                       bytesShesGot, self.bytesSent))
-            self.transport.loseConnection()
-            return
-
-        self.sendBlock()
-
-    def sendBlock(self):
-        block = self.file.read(self.blocksize)
-        if block:
-            self.transport.write(block)
-            self.bytesSent = self.bytesSent + len(block)
-        else:
-            # Nothing more to send, transfer complete.
-            self.transport.loseConnection()
-            self.completed = 1
-
-    def connectionLost(self, reason):
-        self.connected = 0
-        if hasattr(self.file, "close"):
-            self.file.close()
-
-
-class DccSendFactory(protocol.Factory):
-    protocol = DccSendProtocol
-
-    def __init__(self, file):
-        self.file = file
-
-    def buildProtocol(self, connection):
-        p = self.protocol(self.file)
-        p.factory = self
-        return p
-
-
-def fileSize(file):
-    """
-    I'll try my damndest to determine the size of this file object.
-
-    @param file: The file object to determine the size of.
-    @type file: L{io.IOBase}
-
-    @rtype: L{int} or L{None}
-    @return: The size of the file object as an integer if it can be determined,
-        otherwise return L{None}.
-    """
-    size = None
-    if hasattr(file, "fileno"):
-        fileno = file.fileno()
-        try:
-            stat_ = os.fstat(fileno)
-            size = stat_[stat.ST_SIZE]
-        except BaseException:
-            pass
-        else:
-            return size
-
-    if hasattr(file, "name") and path.exists(file.name):
-        try:
-            size = path.getsize(file.name)
-        except BaseException:
-            pass
-        else:
-            return size
-
-    if hasattr(file, "seek") and hasattr(file, "tell"):
-        try:
-            try:
-                file.seek(0, 2)
-                size = file.tell()
-            finally:
-                file.seek(0, 0)
-        except BaseException:
-            pass
-        else:
-            return size
-
-    return size
-
-
-class DccChat(basic.LineReceiver, styles.Ephemeral):
-    """
-    Direct Client Connection protocol type CHAT.
-
-    DCC CHAT is really just your run o' the mill basic.LineReceiver
-    protocol.  This class only varies from that slightly, accepting
-    either LF or CR LF for a line delimeter for incoming messages
-    while always using CR LF for outgoing.
-
-    The lineReceived method implemented here uses the DCC connection's
-    'client' attribute (provided upon construction) to deliver incoming
-    lines from the DCC chat via IRCClient's normal privmsg interface.
-    That's something of a spoof, which you may well want to override.
-    """
-
-    queryData = None
-    delimiter = CR.encode("ascii") + NL.encode("ascii")
-    client = None
-    remoteParty = None
-    buffer = b""
-
-    def __init__(self, client, queryData=None):
-        """
-        Initialize a new DCC CHAT session.
-
-        queryData is a 3-tuple of
-        (fromUser, targetUserOrChannel, data)
-        as received by the CTCP query.
-
-        (To be honest, fromUser is the only thing that's currently
-        used here. targetUserOrChannel is potentially useful, while
-        the 'data' argument is solely for informational purposes.)
-        """
-        self.client = client
-        if queryData:
-            self.queryData = queryData
-            self.remoteParty = self.queryData[0]
-
-    def dataReceived(self, data):
-        self.buffer = self.buffer + data
-        lines = self.buffer.split(LF)
-        # Put the (possibly empty) element after the last LF back in the
-        # buffer
-        self.buffer = lines.pop()
-
-        for line in lines:
-            if line[-1] == CR:
-                line = line[:-1]
-            self.lineReceived(line)
-
-    def lineReceived(self, line):
-        log.msg(f"DCC CHAT<{self.remoteParty}> {line}")
-        self.client.privmsg(self.remoteParty, self.client.nickname, line)
-
-
-class DccChatFactory(protocol.ClientFactory):
-    protocol = DccChat
-    noisy = False
-
-    def __init__(self, client, queryData):
-        self.client = client
-        self.queryData = queryData
-
-    def buildProtocol(self, addr):
-        p = self.protocol(client=self.client, queryData=self.queryData)
-        p.factory = self
-        return p
-
-    def clientConnectionFailed(self, unused_connector, unused_reason):
-        self.client.dcc_sessions.remove(self)
-
-    def clientConnectionLost(self, unused_connector, unused_reason):
-        self.client.dcc_sessions.remove(self)
-
-
-def dccDescribe(data):
-    """
-    Given the data chunk from a DCC query, return a descriptive string.
-
-    @param data: The data from a DCC query.
-    @type data: L{bytes}
-
-    @rtype: L{bytes}
-    @return: A descriptive string.
-    """
-
-    orig_data = data
-    data = data.split()
-    if len(data) < 4:
-        return orig_data
-
-    (dcctype, arg, address, port) = data[:4]
-
-    if "." in address:
-        pass
-    else:
-        try:
-            address = int(address)
-        except ValueError:
-            pass
-        else:
-            address = (
-                (address >> 24) & 0xFF,
-                (address >> 16) & 0xFF,
-                (address >> 8) & 0xFF,
-                address & 0xFF,
-            )
-            address = ".".join(map(str, address))
-
-    if dcctype == "SEND":
-        filename = arg
-
-        size_txt = ""
-        if len(data) >= 5:
-            try:
-                size = int(data[4])
-                size_txt = " of size %d bytes" % (size,)
-            except ValueError:
-                pass
-
-        dcc_text = "SEND for file '{}'{} at host {}, port {}".format(
-            filename,
-            size_txt,
-            address,
-            port,
-        )
-    elif dcctype == "CHAT":
-        dcc_text = f"CHAT for host {address}, port {port}"
-    else:
-        dcc_text = orig_data
-
-    return dcc_text
-
-
-class DccFileReceive(DccFileReceiveBasic):
-    """
-    Higher-level coverage for getting a file from DCC SEND.
-
-    I allow you to change the file's name and destination directory.  I won't
-    overwrite an existing file unless I've been told it's okay to do so.  If
-    passed the resumeOffset keyword argument I will attempt to resume the file
-    from that amount of bytes.
-
-    XXX: I need to let the client know when I am finished.
-    XXX: I need to decide how to keep a progress indicator updated.
-    XXX: Client needs a way to tell me "Do not finish until I say so."
-    XXX: I need to make sure the client understands if the file cannot be written.
-
-    @ivar filename: The name of the file to get.
-    @type filename: L{bytes}
-
-    @ivar fileSize: The size of the file to get, which has a default value of
-        C{-1} if the size of the file was not specified in the DCC SEND
-        request.
-    @type fileSize: L{int}
-
-    @ivar destDir: The destination directory for the file to be received.
-    @type destDir: L{bytes}
-
-    @ivar overwrite: An integer representing whether an existing file should be
-        overwritten or not.  This initially is an L{int} but can be modified to
-        be a L{bool} using the L{set_overwrite} method.
-    @type overwrite: L{int} or L{bool}
-
-    @ivar queryData: queryData is a 3-tuple of (user, channel, data).
-    @type queryData: L{tuple}
-
-    @ivar fromUser: This is the hostmask of the requesting user and is found at
-        index 0 of L{queryData}.
-    @type fromUser: L{bytes}
-    """
-
-    filename = "dcc"
-    fileSize = -1
-    destDir = "."
-    overwrite = 0
-    fromUser: bytes | None = None
-    queryData = None
-
-    def __init__(
-        self, filename, fileSize=-1, queryData=None, destDir=".", resumeOffset=0
-    ):
-        DccFileReceiveBasic.__init__(self, resumeOffset=resumeOffset)
-        self.filename = filename
-        self.destDir = destDir
-        self.fileSize = fileSize
-        self._resumeOffset = resumeOffset
-
-        if queryData:
-            self.queryData = queryData
-            self.fromUser = self.queryData[0]
-
-    def set_directory(self, directory):
-        """
-        Set the directory where the downloaded file will be placed.
-
-        May raise OSError if the supplied directory path is not suitable.
-
-        @param directory: The directory where the file to be received will be
-            placed.
-        @type directory: L{bytes}
-        """
-        if not path.exists(directory):
-            raise OSError(errno.ENOENT, "You see no directory there.", directory)
-        if not path.isdir(directory):
-            raise OSError(
-                errno.ENOTDIR,
-                "You cannot put a file into " "something which is not a directory.",
-                directory,
-            )
-        if not os.access(directory, os.X_OK | os.W_OK):
-            raise OSError(
-                errno.EACCES, "This directory is too hard to write in to.", directory
-            )
-        self.destDir = directory
-
-    def set_filename(self, filename):
-        """
-        Change the name of the file being transferred.
-
-        This replaces the file name provided by the sender.
-
-        @param filename: The new name for the file.
-        @type filename: L{bytes}
-        """
-        self.filename = filename
-
-    def set_overwrite(self, boolean):
-        """
-        May I overwrite existing files?
-
-        @param boolean: A boolean value representing whether existing files
-            should be overwritten or not.
-        @type boolean: L{bool}
-        """
-        self.overwrite = boolean
-
-    # Protocol-level methods.
-
-    def connectionMade(self):
-        dst = path.abspath(path.join(self.destDir, self.filename))
-        exists = path.exists(dst)
-        if self.resume and exists:
-            # I have been told I want to resume, and a file already
-            # exists - Here we go
-            self.file = open(dst, "rb+")
-            self.file.seek(self._resumeOffset)
-            self.file.truncate()
-            log.msg(
-                "Attempting to resume %s - starting from %d bytes"
-                % (self.file, self.file.tell())
-            )
-        elif self.resume and not exists:
-            raise OSError(
-                errno.ENOENT,
-                "You cannot resume writing to a file " "that does not exist!",
-                dst,
-            )
-        elif self.overwrite or not exists:
-            self.file = open(dst, "wb")
-        else:
-            raise OSError(
-                errno.EEXIST,
-                "There's a file in the way.  " "Perhaps that's why you cannot open it.",
-                dst,
-            )
-
-    def dataReceived(self, data):
-        self.file.write(data)
-        DccFileReceiveBasic.dataReceived(self, data)
-
-        # XXX: update a progress indicator here?
-
-    def connectionLost(self, reason):
-        """
-        When the connection is lost, I close the file.
-
-        @param reason: The reason why the connection was lost.
-        @type reason: L{Failure}
-        """
-        self.connected = 0
-        logmsg = f"{self} closed."
-        if self.fileSize > 0:
-            logmsg = "%s  %d/%d bytes received" % (
-                logmsg,
-                self.bytesReceived,
-                self.fileSize,
-            )
-            if self.bytesReceived == self.fileSize:
-                pass  # Hooray!
-            elif self.bytesReceived < self.fileSize:
-                logmsg = "%s (Warning: %d bytes short)" % (
-                    logmsg,
-                    self.fileSize - self.bytesReceived,
-                )
-            else:
-                logmsg = f"{logmsg} (file larger than expected)"
-        else:
-            logmsg = "%s  %d bytes received" % (logmsg, self.bytesReceived)
-
-        if hasattr(self, "file"):
-            logmsg = f"{logmsg} and written to {self.file.name}.\n"
-            if hasattr(self.file, "close"):
-                self.file.close()
-
-        # self.transport.log(logmsg)
-
-    def __str__(self) -> str:
-        if not self.connected:
-            return f"<Unconnected DccFileReceive object at {id(self):x}>"
-        transport = self.transport
-        assert transport is not None
-        from_ = str(transport.getPeer())
-        if self.fromUser is not None:
-            from_ = f"{self.fromUser!r} ({from_})"
-
-        s = f"DCC transfer of '{self.filename}' from {from_}"
-        return s
-
-    def __repr__(self) -> str:
-        s = f"<{self.__class__} at {id(self):x}: GET {self.filename}>"
-        return s
 
 
 _OFF = "\x0f"
@@ -3708,53 +3349,6 @@ def stripFormatting(text):
     return _textattributes.flatten(formatted, _textattributes.DefaultFormattingState())
 
 
-# CTCP constants and helper functions
-
-X_DELIM = chr(0o01)
-
-
-def ctcpExtract(message):
-    """
-    Extract CTCP data from a string.
-
-    @return: A C{dict} containing two keys:
-       - C{'extended'}: A list of CTCP (tag, data) tuples.
-       - C{'normal'}: A list of strings which were not inside a CTCP delimiter.
-    """
-    extended_messages = []
-    normal_messages = []
-    retval = {"extended": extended_messages, "normal": normal_messages}
-
-    messages = message.split(X_DELIM)
-    odd = 0
-
-    # X1 extended data X2 nomal data X3 extended data X4 normal...
-    while messages:
-        if odd:
-            extended_messages.append(messages.pop(0))
-        else:
-            normal_messages.append(messages.pop(0))
-        odd = not odd
-
-    extended_messages[:] = list(filter(None, extended_messages))
-    normal_messages[:] = list(filter(None, normal_messages))
-
-    extended_messages[:] = list(map(ctcpDequote, extended_messages))
-    for i in range(len(extended_messages)):
-        m = extended_messages[i].split(SPC, 1)
-        tag = m[0]
-        if len(m) > 1:
-            data = m[1]
-        else:
-            data = None
-
-        extended_messages[i] = (tag, data)
-
-    return retval
-
-
-# CTCP escaping
-
 M_QUOTE = chr(0o20)
 
 mQuoteTable = {
@@ -3790,353 +3384,26 @@ def lowDequote(s):
     return mEscape_re.sub(sub, s)
 
 
-X_QUOTE = "\\"
-
-xQuoteTable = {X_DELIM: X_QUOTE + "a", X_QUOTE: X_QUOTE + X_QUOTE}
-
-xDequoteTable = {}
-
-for k, v in xQuoteTable.items():
-    xDequoteTable[v[-1]] = k
-
-xEscape_re = re.compile(f"{re.escape(X_QUOTE)}.", re.DOTALL)
-
-
-def ctcpQuote(s):
-    for c in (X_QUOTE, X_DELIM):
-        s = s.replace(c, xQuoteTable[c])
-    return s
-
-
-def ctcpDequote(s):
-    def sub(matchobj, xDequoteTable=xDequoteTable):
-        s = matchobj.group()[1]
-        try:
-            s = xDequoteTable[s]
-        except KeyError:
-            s = s
-        return s
-
-    return xEscape_re.sub(sub, s)
-
-
-def ctcpStringify(messages):
-    """
-    @type messages: a list of extended messages.  An extended
-    message is a (tag, data) tuple, where 'data' may be L{None}, a
-    string, or a list of strings to be joined with whitespace.
-
-    @returns: String
-    """
-    coded_messages = []
-    for tag, data in messages:
-        if data:
-            if not isinstance(data, str):
-                try:
-                    # data as list-of-strings
-                    data = " ".join(map(str, data))
-                except TypeError:
-                    # No?  Then use it's %s representation.
-                    pass
-            m = f"{tag} {data}"
-        else:
-            m = str(tag)
-        m = ctcpQuote(m)
-        m = f"{X_DELIM}{m}{X_DELIM}"
-        coded_messages.append(m)
-
-    line = "".join(coded_messages)
-    return line
-
-
-# Constants (from RFC 2812)
-RPL_WELCOME = "001"
-RPL_YOURHOST = "002"
-RPL_CREATED = "003"
-RPL_MYINFO = "004"
-RPL_ISUPPORT = "005"
-RPL_BOUNCE = "010"
-RPL_USERHOST = "302"
-RPL_ISON = "303"
-RPL_AWAY = "301"
-RPL_UNAWAY = "305"
-RPL_NOWAWAY = "306"
-RPL_WHOISUSER = "311"
-RPL_WHOISSERVER = "312"
-RPL_WHOISOPERATOR = "313"
-RPL_WHOISIDLE = "317"
-RPL_ENDOFWHOIS = "318"
-RPL_WHOISCHANNELS = "319"
-RPL_WHOWASUSER = "314"
-RPL_ENDOFWHOWAS = "369"
-RPL_LISTSTART = "321"
-RPL_LIST = "322"
-RPL_LISTEND = "323"
-RPL_UNIQOPIS = "325"
-RPL_CHANNELMODEIS = "324"
-RPL_NOTOPIC = "331"
-RPL_TOPIC = "332"
-RPL_INVITING = "341"
-RPL_SUMMONING = "342"
-RPL_INVITELIST = "346"
-RPL_ENDOFINVITELIST = "347"
-RPL_EXCEPTLIST = "348"
-RPL_ENDOFEXCEPTLIST = "349"
-RPL_VERSION = "351"
-RPL_WHOREPLY = "352"
-RPL_ENDOFWHO = "315"
-RPL_NAMREPLY = "353"
-RPL_ENDOFNAMES = "366"
-RPL_LINKS = "364"
-RPL_ENDOFLINKS = "365"
-RPL_BANLIST = "367"
-RPL_ENDOFBANLIST = "368"
-RPL_INFO = "371"
-RPL_ENDOFINFO = "374"
-RPL_MOTDSTART = "375"
-RPL_MOTD = "372"
-RPL_ENDOFMOTD = "376"
-RPL_YOUREOPER = "381"
-RPL_REHASHING = "382"
-RPL_YOURESERVICE = "383"
-RPL_TIME = "391"
-RPL_USERSSTART = "392"
-RPL_USERS = "393"
-RPL_ENDOFUSERS = "394"
-RPL_NOUSERS = "395"
-RPL_TRACELINK = "200"
-RPL_TRACECONNECTING = "201"
-RPL_TRACEHANDSHAKE = "202"
-RPL_TRACEUNKNOWN = "203"
-RPL_TRACEOPERATOR = "204"
-RPL_TRACEUSER = "205"
-RPL_TRACESERVER = "206"
-RPL_TRACESERVICE = "207"
-RPL_TRACENEWTYPE = "208"
-RPL_TRACECLASS = "209"
-RPL_TRACERECONNECT = "210"
-RPL_TRACELOG = "261"
-RPL_TRACEEND = "262"
-RPL_STATSLINKINFO = "211"
-RPL_STATSCOMMANDS = "212"
-RPL_ENDOFSTATS = "219"
-RPL_STATSUPTIME = "242"
-RPL_STATSOLINE = "243"
-RPL_UMODEIS = "221"
-RPL_SERVLIST = "234"
-RPL_SERVLISTEND = "235"
-RPL_LUSERCLIENT = "251"
-RPL_LUSEROP = "252"
-RPL_LUSERUNKNOWN = "253"
-RPL_LUSERCHANNELS = "254"
-RPL_LUSERME = "255"
-RPL_ADMINME = "256"
-RPL_ADMINLOC1 = "257"
-RPL_ADMINLOC2 = "258"
-RPL_ADMINEMAIL = "259"
-RPL_TRYAGAIN = "263"
-ERR_NOSUCHNICK = "401"
-ERR_NOSUCHSERVER = "402"
-ERR_NOSUCHCHANNEL = "403"
-ERR_CANNOTSENDTOCHAN = "404"
-ERR_TOOMANYCHANNELS = "405"
-ERR_WASNOSUCHNICK = "406"
-ERR_TOOMANYTARGETS = "407"
-ERR_NOSUCHSERVICE = "408"
-ERR_NOORIGIN = "409"
-ERR_NORECIPIENT = "411"
-ERR_NOTEXTTOSEND = "412"
-ERR_NOTOPLEVEL = "413"
-ERR_WILDTOPLEVEL = "414"
-ERR_BADMASK = "415"
-# Defined in errata.
-# https://www.rfc-editor.org/errata_search.php?rfc=2812&eid=2822
-ERR_TOOMANYMATCHES = "416"
-ERR_UNKNOWNCOMMAND = "421"
-ERR_NOMOTD = "422"
-ERR_NOADMININFO = "423"
-ERR_FILEERROR = "424"
-ERR_NONICKNAMEGIVEN = "431"
-ERR_ERRONEUSNICKNAME = "432"
-ERR_NICKNAMEINUSE = "433"
-ERR_NICKCOLLISION = "436"
-ERR_UNAVAILRESOURCE = "437"
-ERR_USERNOTINCHANNEL = "441"
-ERR_NOTONCHANNEL = "442"
-ERR_USERONCHANNEL = "443"
-ERR_NOLOGIN = "444"
-ERR_SUMMONDISABLED = "445"
-ERR_USERSDISABLED = "446"
-ERR_NOTREGISTERED = "451"
-ERR_NEEDMOREPARAMS = "461"
-ERR_ALREADYREGISTRED = "462"
-ERR_NOPERMFORHOST = "463"
-ERR_PASSWDMISMATCH = "464"
-ERR_YOUREBANNEDCREEP = "465"
-ERR_YOUWILLBEBANNED = "466"
-ERR_KEYSET = "467"
-ERR_CHANNELISFULL = "471"
-ERR_UNKNOWNMODE = "472"
-ERR_INVITEONLYCHAN = "473"
-ERR_BANNEDFROMCHAN = "474"
-ERR_BADCHANNELKEY = "475"
-ERR_BADCHANMASK = "476"
-ERR_NOCHANMODES = "477"
-ERR_BANLISTFULL = "478"
-ERR_NOPRIVILEGES = "481"
-ERR_CHANOPRIVSNEEDED = "482"
-ERR_CANTKILLSERVER = "483"
-ERR_RESTRICTED = "484"
-ERR_UNIQOPPRIVSNEEDED = "485"
-ERR_NOOPERHOST = "491"
-ERR_NOSERVICEHOST = "492"
-ERR_UMODEUNKNOWNFLAG = "501"
-ERR_USERSDONTMATCH = "502"
-
-# And hey, as long as the strings are already intern'd...
-symbolic_to_numeric = {
-    "RPL_WELCOME": "001",
-    "RPL_YOURHOST": "002",
-    "RPL_CREATED": "003",
-    "RPL_MYINFO": "004",
-    "RPL_ISUPPORT": "005",
-    "RPL_BOUNCE": "010",
-    "RPL_USERHOST": "302",
-    "RPL_ISON": "303",
-    "RPL_AWAY": "301",
-    "RPL_UNAWAY": "305",
-    "RPL_NOWAWAY": "306",
-    "RPL_WHOISUSER": "311",
-    "RPL_WHOISSERVER": "312",
-    "RPL_WHOISOPERATOR": "313",
-    "RPL_WHOISIDLE": "317",
-    "RPL_ENDOFWHOIS": "318",
-    "RPL_WHOISCHANNELS": "319",
-    "RPL_WHOWASUSER": "314",
-    "RPL_ENDOFWHOWAS": "369",
-    "RPL_LISTSTART": "321",
-    "RPL_LIST": "322",
-    "RPL_LISTEND": "323",
-    "RPL_UNIQOPIS": "325",
-    "RPL_CHANNELMODEIS": "324",
-    "RPL_NOTOPIC": "331",
-    "RPL_TOPIC": "332",
-    "RPL_INVITING": "341",
-    "RPL_SUMMONING": "342",
-    "RPL_INVITELIST": "346",
-    "RPL_ENDOFINVITELIST": "347",
-    "RPL_EXCEPTLIST": "348",
-    "RPL_ENDOFEXCEPTLIST": "349",
-    "RPL_VERSION": "351",
-    "RPL_WHOREPLY": "352",
-    "RPL_ENDOFWHO": "315",
-    "RPL_NAMREPLY": "353",
-    "RPL_ENDOFNAMES": "366",
-    "RPL_LINKS": "364",
-    "RPL_ENDOFLINKS": "365",
-    "RPL_BANLIST": "367",
-    "RPL_ENDOFBANLIST": "368",
-    "RPL_INFO": "371",
-    "RPL_ENDOFINFO": "374",
-    "RPL_MOTDSTART": "375",
-    "RPL_MOTD": "372",
-    "RPL_ENDOFMOTD": "376",
-    "RPL_YOUREOPER": "381",
-    "RPL_REHASHING": "382",
-    "RPL_YOURESERVICE": "383",
-    "RPL_TIME": "391",
-    "RPL_USERSSTART": "392",
-    "RPL_USERS": "393",
-    "RPL_ENDOFUSERS": "394",
-    "RPL_NOUSERS": "395",
-    "RPL_TRACELINK": "200",
-    "RPL_TRACECONNECTING": "201",
-    "RPL_TRACEHANDSHAKE": "202",
-    "RPL_TRACEUNKNOWN": "203",
-    "RPL_TRACEOPERATOR": "204",
-    "RPL_TRACEUSER": "205",
-    "RPL_TRACESERVER": "206",
-    "RPL_TRACESERVICE": "207",
-    "RPL_TRACENEWTYPE": "208",
-    "RPL_TRACECLASS": "209",
-    "RPL_TRACERECONNECT": "210",
-    "RPL_TRACELOG": "261",
-    "RPL_TRACEEND": "262",
-    "RPL_STATSLINKINFO": "211",
-    "RPL_STATSCOMMANDS": "212",
-    "RPL_ENDOFSTATS": "219",
-    "RPL_STATSUPTIME": "242",
-    "RPL_STATSOLINE": "243",
-    "RPL_UMODEIS": "221",
-    "RPL_SERVLIST": "234",
-    "RPL_SERVLISTEND": "235",
-    "RPL_LUSERCLIENT": "251",
-    "RPL_LUSEROP": "252",
-    "RPL_LUSERUNKNOWN": "253",
-    "RPL_LUSERCHANNELS": "254",
-    "RPL_LUSERME": "255",
-    "RPL_ADMINME": "256",
-    "RPL_ADMINLOC1": "257",
-    "RPL_ADMINLOC2": "258",
-    "RPL_ADMINEMAIL": "259",
-    "RPL_TRYAGAIN": "263",
-    "ERR_NOSUCHNICK": "401",
-    "ERR_NOSUCHSERVER": "402",
-    "ERR_NOSUCHCHANNEL": "403",
-    "ERR_CANNOTSENDTOCHAN": "404",
-    "ERR_TOOMANYCHANNELS": "405",
-    "ERR_WASNOSUCHNICK": "406",
-    "ERR_TOOMANYTARGETS": "407",
-    "ERR_NOSUCHSERVICE": "408",
-    "ERR_NOORIGIN": "409",
-    "ERR_NORECIPIENT": "411",
-    "ERR_NOTEXTTOSEND": "412",
-    "ERR_NOTOPLEVEL": "413",
-    "ERR_WILDTOPLEVEL": "414",
-    "ERR_BADMASK": "415",
-    "ERR_TOOMANYMATCHES": "416",
-    "ERR_UNKNOWNCOMMAND": "421",
-    "ERR_NOMOTD": "422",
-    "ERR_NOADMININFO": "423",
-    "ERR_FILEERROR": "424",
-    "ERR_NONICKNAMEGIVEN": "431",
-    "ERR_ERRONEUSNICKNAME": "432",
-    "ERR_NICKNAMEINUSE": "433",
-    "ERR_NICKCOLLISION": "436",
-    "ERR_UNAVAILRESOURCE": "437",
-    "ERR_USERNOTINCHANNEL": "441",
-    "ERR_NOTONCHANNEL": "442",
-    "ERR_USERONCHANNEL": "443",
-    "ERR_NOLOGIN": "444",
-    "ERR_SUMMONDISABLED": "445",
-    "ERR_USERSDISABLED": "446",
-    "ERR_NOTREGISTERED": "451",
-    "ERR_NEEDMOREPARAMS": "461",
-    "ERR_ALREADYREGISTRED": "462",
-    "ERR_NOPERMFORHOST": "463",
-    "ERR_PASSWDMISMATCH": "464",
-    "ERR_YOUREBANNEDCREEP": "465",
-    "ERR_YOUWILLBEBANNED": "466",
-    "ERR_KEYSET": "467",
-    "ERR_CHANNELISFULL": "471",
-    "ERR_UNKNOWNMODE": "472",
-    "ERR_INVITEONLYCHAN": "473",
-    "ERR_BANNEDFROMCHAN": "474",
-    "ERR_BADCHANNELKEY": "475",
-    "ERR_BADCHANMASK": "476",
-    "ERR_NOCHANMODES": "477",
-    "ERR_BANLISTFULL": "478",
-    "ERR_NOPRIVILEGES": "481",
-    "ERR_CHANOPRIVSNEEDED": "482",
-    "ERR_CANTKILLSERVER": "483",
-    "ERR_RESTRICTED": "484",
-    "ERR_UNIQOPPRIVSNEEDED": "485",
-    "ERR_NOOPERHOST": "491",
-    "ERR_NOSERVICEHOST": "492",
-    "ERR_UMODEUNKNOWNFLAG": "501",
-    "ERR_USERSDONTMATCH": "502",
-}
-
-numeric_to_symbolic = {}
-for k, v in symbolic_to_numeric.items():
-    numeric_to_symbolic[v] = k
+from ._ctcp import (
+    SPC,
+    X_DELIM,
+    X_QUOTE,
+    ctcpDequote,
+    ctcpExtract,
+    ctcpQuote,
+    ctcpStringify,
+    xDequoteTable,
+    xEscape_re,
+    xQuoteTable,
+)
+from ._dcc import (
+    DccChat,
+    DccChatFactory,
+    DccFileReceive,
+    DccFileReceiveBasic,
+    DccSendFactory,
+    DccSendProtocol,
+    dccDescribe,
+    dccParseAddress,
+    fileSize,
+)

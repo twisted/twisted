@@ -8,6 +8,7 @@ Tests for L{twisted.words.protocols.irc}.
 import errno
 import operator
 import time
+from typing import TypeVar
 
 from twisted.internet import protocol, task
 from twisted.internet.testing import StringIOWithoutClosing, StringTransport
@@ -16,26 +17,38 @@ from twisted.trial.unittest import TestCase
 from twisted.words.protocols import irc
 from twisted.words.protocols.irc import IRCClient, attributes as A
 
+ComparableBuffer = TypeVar(
+    "ComparableBuffer", bound=bytes | str | list[bytes] | list[str]
+)
+
 
 class IRCTestCase(TestCase):
-    def assertEqualBufferValue(self, buf, val):
+    def assertEqualBufferValue(
+        self,
+        buf: bytes | list[bytes],
+        val: ComparableBuffer,
+    ) -> None:
         """
-        A buffer is always bytes, but sometimes
-        we need to compare it to a utf-8 unicode string
+        A buffer is always bytes, but sometimes we need to compare it to a
+        utf-8 unicode string
 
         @param buf: the buffer
-        @type buf: L{bytes} or L{unicode} or L{list}
-        @param val: the value to compare
-        @type val: L{bytes} or L{unicode} or L{list}
-        """
-        bufferValue = buf
-        if isinstance(val, str):
-            bufferValue = bufferValue.decode("utf-8")
 
-        if isinstance(bufferValue, list):
-            if isinstance(val[0], str):
-                bufferValue = [b.decode("utf8") for b in bufferValue]
-        self.assertEqual(bufferValue, val)
+        @param val: the value to compare
+        """
+        bufToCompare: object
+        if isinstance(val, bytes):
+            assert isinstance(buf, bytes)
+            bufToCompare = buf
+        elif isinstance(val, str):
+            assert isinstance(buf, bytes)
+            bufToCompare = buf.decode()
+        else:
+            assert isinstance(buf, list)
+            bufToCompare = (
+                [b.decode("utf8") for b in buf] if isinstance(val[0], str) else buf
+            )
+        self.assertEqual(bufToCompare, val)
 
 
 class ModeParsingTests(IRCTestCase):
@@ -45,13 +58,13 @@ class ModeParsingTests(IRCTestCase):
 
     paramModes = ("klb", "b")
 
-    def test_emptyModes(self):
+    def test_emptyModes(self) -> None:
         """
         Parsing an empty mode string raises L{irc.IRCBadModes}.
         """
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "", [])
 
-    def test_emptyModeSequence(self):
+    def test_emptyModeSequence(self) -> None:
         """
         Parsing a mode string that contains an empty sequence (either a C{+} or
         C{-} followed directly by another C{+} or C{-}, or not followed by
@@ -62,7 +75,7 @@ class ModeParsingTests(IRCTestCase):
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "+", [])
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "-", [])
 
-    def test_malformedModes(self):
+    def test_malformedModes(self) -> None:
         """
         Parsing a mode string that does not start with C{+} or C{-} raises
         L{irc.IRCBadModes}.
@@ -70,7 +83,7 @@ class ModeParsingTests(IRCTestCase):
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "foo", [])
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "%", [])
 
-    def test_nullModes(self):
+    def test_nullModes(self) -> None:
         """
         Parsing a mode string that contains no mode characters raises
         L{irc.IRCBadModes}.
@@ -78,7 +91,7 @@ class ModeParsingTests(IRCTestCase):
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "+", [])
         self.assertRaises(irc.IRCBadModes, irc.parseModes, "-", [])
 
-    def test_singleMode(self):
+    def test_singleMode(self) -> None:
         """
         Parsing a single mode setting with no parameters results in that mode,
         with no parameters, in the "added" direction and no modes in the
@@ -474,14 +487,14 @@ stringSubjects = [
 
 
 class QuotingTests(IRCTestCase):
-    def test_lowquoteSanity(self):
+    def test_lowquoteSanity(self) -> None:
         """
         Testing client-server level quote/dequote.
         """
         for s in stringSubjects:
             self.assertEqual(s, irc.lowDequote(irc.lowQuote(s)))
 
-    def test_ctcpquoteSanity(self):
+    def test_ctcpquoteSanity(self) -> None:
         """
         Testing CTCP message level quote/dequote.
         """
@@ -906,7 +919,7 @@ class CTCPTests(IRCTestCase):
     Tests for L{twisted.words.protocols.irc.IRCClient} CTCP handling.
     """
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.file = StringIOWithoutClosing()
         self.transport = protocol.FileWrapper(self.file)
         self.client = IRCClientWithoutLogin()
@@ -915,7 +928,7 @@ class CTCPTests(IRCTestCase):
         self.addCleanup(self.transport.loseConnection)
         self.addCleanup(self.client.connectionLost, None)
 
-    def test_ERRMSG(self):
+    def test_ERRMSG(self) -> None:
         """Testing CTCP query ERRMSG.
 
         Not because this is this is an especially important case in the
@@ -2487,7 +2500,7 @@ class DccTests(IRCTestCase):
         )
         self.assertEqual(str(result), "malformed DCC SEND request: ['foo']")
 
-    def test_dccSendIndecipherableAddress(self):
+    def test_dccSendIndecipherableAddress(self) -> None:
         """
         L{irc.IRCClient.dcc_SEND} raises L{irc.IRCBadMessage} when it is passed
         a query string that doesn't contain a valid address.
@@ -2841,7 +2854,7 @@ class DccDescribeTests(IRCTestCase):
     Tests for L{dccDescribe}.
     """
 
-    def test_address(self):
+    def test_address(self) -> None:
         """
         L{irc.dccDescribe} supports long IP addresses.
         """
@@ -2854,22 +2867,21 @@ class DccFileReceiveTests(IRCTestCase):
     Tests for L{DccFileReceive}.
     """
 
-    def makeConnectedDccFileReceive(self, filename, resumeOffset=0, overwrite=None):
+    def makeConnectedDccFileReceive(
+        self, filename: str, resumeOffset: int = 0, overwrite: bool = False
+    ) -> irc.DccFileReceive:
         """
         Factory helper that returns a L{DccFileReceive} instance
         for a specific test case.
 
         @param filename: Path to the local file where received data is stored.
-        @type filename: L{str}
 
         @param resumeOffset: An integer representing the amount of bytes from
             where the transfer of data should be resumed.
-        @type resumeOffset: L{int}
 
         @param overwrite: A boolean specifying whether the file to write to
             should be overwritten by calling L{DccFileReceive.set_overwrite}
             or not.
-        @type overwrite: L{bool}
 
         @return: An instance of L{DccFileReceive}.
         @rtype: L{DccFileReceive}
@@ -2923,7 +2935,7 @@ class DccFileReceiveTests(IRCTestCase):
 
         self.assertEqual(fp.getContent(), b"Twisted is cool!")
 
-    def test_setOverwrite(self):
+    def test_setOverwrite(self) -> None:
         """
         When local file already exists it can be overwritten using the
         L{DccFileReceive.set_overwrite} method.
