@@ -53,7 +53,12 @@ class GeneralOptions(usage.Options):
     optParameters = [
         ["bits", "b", None, "Number of bits in the key to create."],
         ["filename", "f", None, "Filename of the key file."],
-        ["type", "t", None, "Specify type of key to create."],
+        [
+            "type",
+            "t",
+            None,
+            "Specify type of key to create. Supported types: rsa, dsa, ecdsa, ed25519, or mldsa44-ed25519",
+        ],
         ["comment", "C", None, "Provide new comment."],
         ["newpass", "N", None, "Provide new passphrase."],
         ["pass", "P", None, "Provide old passphrase."],

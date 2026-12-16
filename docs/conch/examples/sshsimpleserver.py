@@ -47,11 +47,11 @@ $ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
 """
 
 # Path to RSA SSH keys used by the server.
-SERVER_RSA_PRIVATE = "ssh-keys/ssh_host_rsa_key"
-SERVER_RSA_PUBLIC = "ssh-keys/ssh_host_rsa_key.pub"
+SERVER_RSA_PRIVATE = "/home/adi/.ssh/id_mldsa44_ed25519"
+SERVER_RSA_PUBLIC = "/home/adi/.ssh/id_mldsa44_ed25519.pub"
 
 # Path to RSA SSH keys accepted by the server.
-CLIENT_RSA_PUBLIC = "ssh-keys/client_rsa.pub"
+CLIENT_RSA_PUBLIC = "/home/adi/.ssh/id_mldsa44_ed25519.pub"
 
 
 # Pre-computed big prime numbers used in Diffie-Hellman Group Exchange as
@@ -272,13 +272,13 @@ class ExampleFactory(factory.SSHFactory):
         """
         See: L{factory.SSHFactory}
         """
-        return {b"ssh-rsa": keys.Key.fromFile(SERVER_RSA_PUBLIC)}
+        return {b"ssh-mldsa44-ed25519": keys.Key.fromFile(SERVER_RSA_PUBLIC)}
 
     def getPrivateKeys(self):
         """
         See: L{factory.SSHFactory}
         """
-        return {b"ssh-rsa": keys.Key.fromFile(SERVER_RSA_PRIVATE)}
+        return {b"ssh-mldsa44-ed25519": keys.Key.fromFile(SERVER_RSA_PRIVATE)}
 
     def getPrimes(self):
         """

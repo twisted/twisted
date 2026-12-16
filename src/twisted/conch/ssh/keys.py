@@ -99,6 +99,10 @@ class KeyType(StrEnum):
     Key type names returned by L{Key.type}.
     """
 
+    DSA = "DSA"
+    RSA = "RSA"
+    EC = "EC"
+    Ed25519 = "Ed25519"
     MLDSA44_ED25519 = "MLDSA44-Ed25519"
 
 
@@ -1121,17 +1125,17 @@ class Key:
         @raises RuntimeError: If the object type is unknown.
         """
         if isinstance(self._keyObject, (rsa.RSAPublicKey, rsa.RSAPrivateKey)):
-            return "RSA"
+            return KeyType.RSA
         elif isinstance(self._keyObject, (dsa.DSAPublicKey, dsa.DSAPrivateKey)):
-            return "DSA"
+            return KeyType.DSA
         elif isinstance(
             self._keyObject, (ec.EllipticCurvePublicKey, ec.EllipticCurvePrivateKey)
         ):
-            return "EC"
+            return KeyType.EC
         elif isinstance(
             self._keyObject, (ed25519.Ed25519PublicKey, ed25519.Ed25519PrivateKey)
         ):
-            return "Ed25519"
+            return KeyType.Ed25519
         elif isinstance(self._keyObject, (_mldsa.PublicKey, _mldsa.PrivateKey)):
             return KeyType.MLDSA44_ED25519
         else:
@@ -1370,14 +1374,14 @@ class Key:
         @rtype: L{bytes}
         """
         type = self.type()
-        if type == KeyType.MLDSA44_ED25519:
-            return common.NS(self.sshType()) + common.NS(
-                self.public()._keyObject.publicBytes()
-            )
         data = self.data()
-        if type == "RSA":
+        if type == KeyType.MLDSA44_ED25519:
+            return _mldsa.SSH_MLDSA44_ED25519_NS + common.NS(data["a"])
+
+        if type == KeyType.RSA:
             return common.NS(b"ssh-rsa") + common.MP(data["e"]) + common.MP(data["n"])
-        elif type == "DSA":
+
+        if type == KeyType.DSA:
             return (
                 common.NS(b"ssh-dss")
                 + common.MP(data["p"])
@@ -1385,7 +1389,8 @@ class Key:
                 + common.MP(data["g"])
                 + common.MP(data["y"])
             )
-        elif type == "EC":
+
+        if type == KeyType.EC:
             byteLength = (self._keyObject.curve.key_size + 7) // 8
             curve = data["curve"][-8:]
             if self._sk:
@@ -1407,13 +1412,14 @@ class Key:
             if self._sk:
                 blob += common.NS(self.application)
             return blob
-        elif type == "Ed25519":
+
+        if type == KeyType.Ed25519:
             blob = common.NS(self.sshType()) + common.NS(data["a"])
             if self._sk:
                 blob += common.NS(self.application)
             return blob
-        else:
-            raise BadKeyError(f"unknown key type: {type}")
+
+        raise BadKeyError(f"unknown key type: {type}")
 
     def privateBlob(self):
         """
@@ -1464,7 +1470,7 @@ class Key:
         """
         type = self.type()
         data = self.data()
-        if type == "RSA":
+        if type == KeyType.RSA:
             iqmp = rsa.rsa_crt_iqmp(data["p"], data["q"])
             return (
                 common.NS(b"ssh-rsa")
@@ -1475,7 +1481,8 @@ class Key:
                 + common.MP(data["p"])
                 + common.MP(data["q"])
             )
-        elif type == "DSA":
+
+        if type == KeyType.DSA:
             return (
                 common.NS(b"ssh-dss")
                 + common.MP(data["p"])
@@ -1484,7 +1491,8 @@ class Key:
                 + common.MP(data["y"])
                 + common.MP(data["x"])
             )
-        elif type == "EC":
+
+        if type == KeyType.EC:
             encPub = self._keyObject.public_key().public_bytes(
                 serialization.Encoding.X962,
                 serialization.PublicFormat.UncompressedPoint,
@@ -1495,18 +1503,20 @@ class Key:
                 + common.NS(encPub)
                 + common.MP(data["privateValue"])
             )
-        elif type == KeyType.MLDSA44_ED25519:
+
+        if type == KeyType.MLDSA44_ED25519:
             return (
                 common.NS(self.sshType()) + common.NS(data["a"]) + common.NS(data["k"])
             )
-        elif type == "Ed25519":
+
+        if type == KeyType.Ed25519:
             return (
                 common.NS(b"ssh-ed25519")
                 + common.NS(data["a"])
                 + common.NS(data["k"] + data["a"])
             )
-        else:
-            raise BadKeyError(f"unknown key type: {type}")
+
+        raise BadKeyError(f"unknown key type: {type}")
 
     @_mutuallyExclusiveArguments(
         [
