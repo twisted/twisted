@@ -8,6 +8,7 @@ Tests for L{twisted.conch.ssh.keys}.
 
 import base64
 import os
+from hashlib import sha256, sha512
 from textwrap import dedent
 
 from twisted.conch.test import keydata
@@ -26,7 +27,7 @@ if cryptography:
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
 
-    from twisted.conch.ssh import common, keys, sexpy
+    from twisted.conch.ssh import _mldsa, common, keys, sexpy
     from twisted.conch.test.sk_dummy import SK_FLAGS_USER_PRESENCE, DummySK, SKAlgorithm
 
     ED25519_SUPPORTED = default_backend().ed25519_supported()
@@ -341,6 +342,19 @@ G0RqpQ+np31aKmeJshkcYALEchnU+tQ=
         self.assertRaises(
             keys.BadKeyError, keys.Key._fromString_PRIVATE_OPENSSH, badKey, None
         )
+
+    def test_incompleteOpenSSHPublicKey(self) -> None:
+        """A public key line needs both a type and a base64-encoded blob."""
+        for line in (
+            b"",
+            b" \t",
+            b"ssh-rsa",
+            b"ssh-mldsa44-ed25519 ",
+            b"ecdsa-sha2-nistp256",
+        ):
+            self.assertRaises(
+                keys.BadKeyError, keys.Key.fromString, line, "public_openssh"
+            )
 
     def test_fromOpenSSH_with_whitespace(self):
         """
@@ -1820,6 +1834,163 @@ attr n:
                 \t44:58>"""
             ),
         )
+
+
+class CompositeKeyTests(unittest.TestCase):
+    if cryptography is None:
+        skip = skipCryptography
+
+    def setUp(self) -> None:
+        self.private = _mldsa.PrivateKey.fromBytes(keydata.MLDSA44Ed25519Seeds)
+        self.key = keys.Key(self.private)
+        self.public = self.key.public()
+
+    def test_generate(self) -> None:
+        """
+        Generating a composite private key produces a valid ML-DSA-44/Ed25519 key.
+        """
+        key = keys.Key(_mldsa.PrivateKey.generate())
+        self.assertEqual(key.type(), keys.KeyType.MLDSA44_ED25519)
+        self.assertFalse(key.isPublic())
+
+    def test_repr(self) -> None:
+        """The representation gives the key type and size without exposing its seeds."""
+        self.assertEqual(repr(self.key), "<MLDSA44-Ed25519 Private Key (512 bits)>")
+        self.assertEqual(repr(self.public), "<MLDSA44-Ed25519 Public Key (512 bits)>")
+
+    def test_noAgentV3Format(self) -> None:
+        """Composite private keys cannot be written in the legacy agent v3 format."""
+        with self.assertRaisesRegex(keys.BadKeyError, "no agent v3 format"):
+            self.key.toString("agentv3")
+
+    def test_mismatchedPublicKeyLine(self) -> None:
+        """The OpenSSH key label and the blob must agree on the composite type."""
+        composite = self.public.toString("openssh")
+        for name, line in (
+            (b"ssh-rsa", composite),
+            (_mldsa.SSH_MLDSA44_ED25519, keydata.publicRSA_openssh),
+        ):
+            with self.assertRaisesRegex(
+                keys.BadKeyError, "does not match public key blob"
+            ):
+                keys.Key.fromString(name + b" " + line.split()[1])
+
+    def test_keyEncoding(self) -> None:
+        """
+        The seed in draft-ietf-sshm-composite-sigs-01 produces its example
+        public and private blobs. OpenSSH files preserve both keys.
+        """
+        seeds = sha512(b"Astride of a grave and a difficult birth").digest()
+        self.assertEqual(seeds, keydata.MLDSA44Ed25519Seeds)
+        self.assertEqual(
+            sha256(self.key.blob()).hexdigest(),
+            "2eb99bdc32f68032042d5e9865fac1b6a90496ffe7f5f1099c46822fa2287928",
+        )
+        self.assertEqual(
+            sha256(self.key.privateBlob()).hexdigest(),
+            "0dd5f7d250f6307a94a969fa08dbba0652c586b531c3803970a04fb36e3f3a68",
+        )
+        self.assertEqual(keys.Key.fromString(self.key.blob()), self.public)
+        self.assertEqual(
+            keys.Key.fromString(self.public.toString("openssh")), self.public
+        )
+        encrypted = self.key.toString("openssh", passphrase=b"passphrase")
+        self.assertEqual(
+            keys.Key.fromString(encrypted, passphrase=b"passphrase"), self.key
+        )
+        self.assertRaises(ValueError, self.key.toString, "openssh", subtype="PEM")
+
+    def test_sign(self) -> None:
+        """
+        Signing produces a composite SSH signature whose ML-DSA-44 and Ed25519
+        components both cover the draft's message representative.
+        """
+        message = keydata.MLDSA44Ed25519Message
+        signature = self.key.sign(message)
+        algorithm, raw, rest = common.getNS(signature, 2)
+        self.assertEqual(
+            (algorithm, len(raw), rest), (b"ssh-mldsa44-ed25519", 2484, b"")
+        )
+        label = b"COMPSIG-MLDSA44-Ed25519-SHA512"
+        signed = (
+            b"CompositeAlgorithmSignatures2025"
+            + label
+            + b"\x00"
+            + sha512(message).digest()
+        )
+        self.private._ml.public_key().verify(raw[:2420], signed, label)
+        self.private._ed.public_key().verify(raw[2420:], signed)
+        self.assertRaises(
+            keys.BadSignatureAlgorithmError, self.key.sign, message, b"ssh-ed25519"
+        )
+
+    def test_verify(self) -> None:
+        """
+        Verification accepts a valid composite signature and rejects wrong
+        messages, modified component signatures, and malformed encodings.
+        """
+        message = keydata.MLDSA44Ed25519Message
+        signature = keydata.MLDSA44Ed25519Signature
+        algorithm, raw, _ = common.getNS(signature, 2)
+        self.assertTrue(self.public.verify(signature, message))
+        self.assertFalse(self.public.verify(signature, b"other message"))
+        for offset in (0, 2420):
+            changed = bytearray(raw)
+            changed[offset] ^= 1
+            self.assertFalse(
+                self.public.verify(
+                    common.NS(algorithm) + common.NS(bytes(changed)), message
+                )
+            )
+        for malformed in (
+            b"",
+            signature[:-1],
+            signature + b"x",
+            common.NS(algorithm) + common.NS(raw + b"x")[:-1],
+            common.NS(b"ssh-ed25519") + common.NS(raw),
+            common.NS(algorithm) + common.NS(raw[2420:]),
+        ):
+            self.assertFalse(self.public.verify(malformed, message))
+
+    def test_ed25519CannotUseCompositeAlgorithm(self) -> None:
+        """
+        A composite algorithm name cannot be used for a plain Ed25519 signature.
+        """
+        ed = keys.Key(self.private._ed)
+        self.assertRaises(
+            keys.BadSignatureAlgorithmError,
+            ed.sign,
+            b"message",
+            _mldsa.SSH_MLDSA44_ED25519,
+        )
+        _, raw, _ = common.getNS(ed.sign(b"message"), 2)
+        self.assertFalse(
+            ed.public().verify(
+                common.NS(_mldsa.SSH_MLDSA44_ED25519) + common.NS(raw), b"message"
+            )
+        )
+
+    def test_invalidKey(self) -> None:
+        """
+        Reject incorrect lengths and public keys that do not match the seeds.
+        """
+        blob = self.key.blob()
+        for malformed in (
+            blob[:-1],
+            blob + b"x",
+            common.NS(_mldsa.SSH_MLDSA44_ED25519) + b"\xff" * 4 + self.key.data()["a"],
+            common.NS(_mldsa.SSH_MLDSA44_ED25519)
+            + common.NS(self.key.data()["a"] + b"x"),
+        ):
+            self.assertRaises(keys.BadKeyError, keys.Key.fromString, malformed)
+        for malformed in (
+            self.key.privateBlob()[:-1],
+            blob + common.NS(bytes(63)),
+            blob + common.NS(bytes(64)),
+        ):
+            self.assertRaises(
+                keys.BadKeyError, keys.Key.fromString, malformed, "private_blob"
+            )
 
 
 class PersistentRSAKeyTests(unittest.TestCase):

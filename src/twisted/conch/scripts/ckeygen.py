@@ -17,7 +17,7 @@ from functools import wraps
 from importlib import reload
 from typing import Any
 
-from twisted.conch.ssh import keys
+from twisted.conch.ssh import _mldsa, keys
 from twisted.python import failure, filepath, log, usage
 
 if getpass.getpass == getpass.unix_getpass:  # type: ignore[attr-defined]
@@ -53,7 +53,12 @@ class GeneralOptions(usage.Options):
     optParameters = [
         ["bits", "b", None, "Number of bits in the key to create."],
         ["filename", "f", None, "Filename of the key file."],
-        ["type", "t", None, "Specify type of key to create."],
+        [
+            "type",
+            "t",
+            None,
+            "Specify type of key to create. Supported types: rsa, dsa, ecdsa, ed25519, or mldsa44-ed25519",
+        ],
         ["comment", "C", None, "Provide new comment."],
         ["newpass", "N", None, "Provide new passphrase."],
         ["pass", "P", None, "Provide old passphrase."],
@@ -177,6 +182,14 @@ def generateEd25519key(options):
     _saveKey(key, options)
 
 
+@_keyGenerator("mldsa44-ed25519")
+def generateMLDSA44Ed25519key(options: dict[Any, Any]) -> None:
+    """
+    Generate and save an ML-DSA-44/Ed25519 key pair.
+    """
+    _saveKey(keys.Key(_mldsa.PrivateKey.generate()), options)
+
+
 def _defaultPrivateKeySubtype(keyType):
     """
     Return a reasonable default private key subtype for a given key type.
@@ -188,8 +201,7 @@ def _defaultPrivateKeySubtype(keyType):
     @rtype: L{str}
     @return: A private OpenSSH key subtype (C{'PEM'} or C{'v1'}).
     """
-    if keyType == "Ed25519":
-        # No PEM format is defined for Ed25519 keys.
+    if keyType in ("Ed25519", keys.KeyType.MLDSA44_ED25519):
         return "v1"
     else:
         return "PEM"
@@ -332,7 +344,13 @@ def _saveKey(
     """
     if inputCollector is None:
         inputCollector = input
-    KeyTypeMapping = {"EC": "ecdsa", "Ed25519": "ed25519", "RSA": "rsa", "DSA": "dsa"}
+    KeyTypeMapping = {
+        "EC": "ecdsa",
+        "Ed25519": "ed25519",
+        keys.KeyType.MLDSA44_ED25519: "mldsa44_ed25519",
+        "RSA": "rsa",
+        "DSA": "dsa",
+    }
     keyTypeName = KeyTypeMapping[key.type()]
     filename = options["filename"]
     if not filename:

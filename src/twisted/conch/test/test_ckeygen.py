@@ -32,7 +32,9 @@ if requireModule("cryptography"):
         changePassPhrase,
         displayPublicKey,
         enumrepresentation,
+        generateMLDSA44Ed25519key,
         printFingerprint,
+        supportedKeyTypes,
     )
     from twisted.conch.ssh.keys import (
         BadFingerPrintFormat,
@@ -96,6 +98,17 @@ class KeyGenTests(TestCase):
         else:
             self.assertEqual(privKey.type(), keyType.upper())
         self.assertTrue(pubKey.isPublic())
+
+    def test_compositeKeyGeneration(self) -> None:
+        self.assertIn("mldsa44-ed25519", supportedKeyTypes)
+        filename = self.mktemp()
+        generateMLDSA44Ed25519key(
+            {"filename": filename, "no-passphrase": True, "format": "sha256-base64"}
+        )
+        private = Key.fromFile(filename)
+        self.assertEqual(private.sshType(), b"ssh-mldsa44-ed25519")
+        self.assertFalse(private.isPublic())
+        self.assertEqual(Key.fromFile(filename + ".pub"), private.public())
 
     def test_keygeneration(self) -> None:
         self._testrun("ecdsa", "384")

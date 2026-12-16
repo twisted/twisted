@@ -37,7 +37,7 @@ if cryptography:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import dh, ec
 
-    from twisted.conch.ssh import common, factory, keys, transport
+    from twisted.conch.ssh import _mldsa, common, factory, keys, transport
     from twisted.conch.test import keydata
 
     X25519_SUPPORTED = default_backend().x25519_supported()
@@ -2339,6 +2339,7 @@ class ClientSSHTransportBaseCase(ServerAndClientSSHTransportBaseCase):
     def setUp(self):
         TransportTestCase.setUp(self)
         self.blob = keys.Key.fromString(keydata.publicRSA_openssh).blob()
+        self.proto.supportedPublicKeys = [b"ssh-rsa"]
         self.privObj = keys.Key.fromString(keydata.privateRSA_openssh)
         self.calledVerifyHostKey = False
         self.proto.verifyHostKey = self.verifyHostKey
@@ -2382,6 +2383,20 @@ class ClientSSHTransportTests(ClientSSHTransportBaseCase, TransportTestCase):
         self.assertEqual(ne.inCipType, b"aes256-ctr")
         self.assertEqual(ne.outMACType, b"hmac-sha1")
         self.assertEqual(ne.inMACType, b"hmac-sha1")
+
+    def test_compositeRequiresCompositeHostKey(self) -> None:
+        """
+        When the negotiated host key algorithm is ML-DSA-44/Ed25519, receiving
+        a non-composite host key fails with L{keys.BadKeyError} before
+        L{SSHClientTransport.verifyHostKey} is called.
+        """
+        self.proto.keyAlg = _mldsa.SSH_MLDSA44_ED25519
+        rsaHostKey = keys.Key.fromString(keydata.publicRSA_openssh).blob()
+
+        result = self.proto._verifyServerHostKey(rsaHostKey)
+
+        self.failureResultOf(result, keys.BadKeyError)
+        self.assertFalse(self.calledVerifyHostKey)
 
     def test_notImplementedClientMethods(self):
         """
@@ -3224,6 +3239,22 @@ class TransportLoopbackTests(TestCase):
         d = loopback.loopbackAsync(server, client)
         d.addCallback(check, server, client)
         return d
+
+    def test_compositeHostKey(self):
+        """
+        A client with default settings can connect to a server whose only
+        host key is a composite key.
+        """
+        key = keys.Key(_mldsa.PrivateKey.fromBytes(keydata.MLDSA44Ed25519Seeds))
+
+        def configure(proto):
+            if not proto.isClient:
+                proto.factory.privateKeys = {key.sshType(): key}
+                proto.factory.publicKeys = {key.sshType(): key.public()}
+                proto.supportedPublicKeys = key.supportedSignatureAlgorithms()
+            return proto
+
+        return self._runClientServer(configure)
 
     def test_ciphers(self):
         """
