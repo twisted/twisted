@@ -1,0 +1,1 @@
+Documented that the ``backlog`` parameter of ``IReactorTCP.listenTCP``, ``IReactorTCP.listenTCPWith``, ``IReactorSSL.listenSSL``, and ``IReactorUNIX.listenUNIX`` is passed directly to the system ``listen()`` call and has operating-system-dependent semantics.

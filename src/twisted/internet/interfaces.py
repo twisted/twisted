@@ -700,7 +700,9 @@ class IReactorTCP(Interface):
 
         @param port: a port number on which to listen
         @param factory: a L{twisted.internet.protocol.ServerFactory} instance
-        @param backlog: size of the listen queue
+        @param backlog: size of the listen queue; this value is passed directly
+            to the system C{listen()} call and its exact interpretation is
+            operating system dependent.
         @param interface: The local IPv4 or IPv6 address to which to bind;
             defaults to '', ie all IPv4 addresses.  To bind to all IPv4 and IPv6
             addresses, you must call this method twice.
@@ -753,7 +755,9 @@ class IReactorTCP2(IReactorTCP):
             L{twisted.internet.tcp.makeBinding} describing which
             address, port and options to use when binding
         @param factory: a L{twisted.internet.protocol.ServerFactory} instance
-        @param backlog: size of the listen queue
+        @param backlog: size of the listen queue; this value is passed directly
+            to the system C{listen()} call and its exact interpretation is
+            operating system dependent.
         @param interface: Unused.
 
         Note that to bind to all IPv4 and IPv6 addresses, you must call this
@@ -834,7 +838,9 @@ class IReactorSSL(Interface):
         @param port: a port number on which to listen
         @param factory: a L{twisted.internet.protocol.ServerFactory} instance
         @param contextFactory: an implementor of L{IOpenSSLContextFactory}
-        @param backlog: size of the listen queue
+        @param backlog: size of the listen queue; this value is passed directly
+            to the system C{listen()} call and its exact interpretation is
+            operating system dependent.
         @param interface: the hostname to bind to, defaults to '' (all)
         """
 
@@ -876,7 +882,9 @@ class IReactorUNIX(Interface):
 
         @param address: a path to a unix socket on the filesystem.
         @param factory: a L{twisted.internet.protocol.Factory} instance.
-        @param backlog: number of connections to allow in backlog.
+        @param backlog: number of connections to allow in backlog; this value
+            is passed directly to the system C{listen()} call and its exact
+            interpretation is operating system dependent.
         @param mode: The mode (B{not} umask) to set on the unix socket.  See
             platform specific documentation for information about how this
             might affect connection attempts.
