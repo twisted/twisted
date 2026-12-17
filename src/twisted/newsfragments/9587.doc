@@ -1,0 +1,1 @@
+twisted.logger.InvalidLogLevelError now documents and annotates its ``level`` parameter as an arbitrary invalid log level or name rather than a valid ``LogLevel``.
