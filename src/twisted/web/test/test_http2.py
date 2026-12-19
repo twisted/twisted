@@ -6,14 +6,16 @@ Test HTTP/2 support.
 """
 
 import itertools
+from collections.abc import Callable
+from typing import Generic, ParamSpec, TypeAlias, TypeVar
 
 from zope.interface import directlyProvides, providedBy
 
 import httpx
-from typing_extensions import TypeAlias
 
 from twisted.internet import defer, error, reactor, task
 from twisted.internet.address import IPv4Address
+from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorSSL
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.internet.threads import deferToThread
@@ -23,6 +25,7 @@ from twisted.python.reflect import requireModule
 from twisted.test.test_internet import DummyProducer
 from twisted.trial import unittest
 from twisted.web import http
+from twisted.web.iweb import IMinimalRequest, _IChannelRequest
 from twisted.web.server import Site
 from twisted.web.static import Data
 from twisted.web.test.test_http import (
@@ -31,7 +34,6 @@ from twisted.web.test.test_http import (
     DummyHTTPHandler,
     DummyHTTPHandlerProxy,
     DummyPullProducerHandlerProxy,
-    _IDeprecatedHTTPChannelToRequestInterfaceProxy,
     _makeRequestProxyFactory,
 )
 
@@ -370,8 +372,11 @@ class DummyProducerHandler(http.Request):
 
 DummyProducerHandlerProxy = _makeRequestProxyFactory(DummyProducerHandler)
 
+P = ParamSpec("P")
+R = TypeVar("R")
 
-class NotifyingRequestFactory:
+
+class NotifyingRequestFactory(Generic[P]):
     """
     A L{http.Request} factory that calls L{http.Request.notifyFinish} on all
     L{http.Request} objects before it returns them, and squirrels the resulting
@@ -379,8 +384,8 @@ class NotifyingRequestFactory:
     as possible to ensure that we always see the result.
     """
 
-    def __init__(self, wrappedFactory):
-        self.results = []
+    def __init__(self, wrappedFactory: Callable[P, IMinimalRequest]) -> None:
+        self.results: list[Deferred[None]] = []
         self._wrappedFactory = wrappedFactory
 
         # Add interfaces provided by the factory we are wrapping. We expect
@@ -389,10 +394,10 @@ class NotifyingRequestFactory:
         for interface in providedBy(self._wrappedFactory):
             directlyProvides(self, interface)
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> _IChannelRequest:
         req = self._wrappedFactory(*args, **kwargs)
         self.results.append(req.notifyFinish())
-        return _IDeprecatedHTTPChannelToRequestInterfaceProxy(req)
+        return _IChannelRequest(req)
 
 
 NotifyingRequestFactoryProxy = _makeRequestProxyFactory(NotifyingRequestFactory)
@@ -407,6 +412,7 @@ class HTTP2TestHelpers:
     _getRequestHeaders: Headers = ()
     _postRequestHeaders: Headers = ()
 
+    skip: str | None = None
     if skipH2:
         skip = skipH2
 
@@ -3004,3 +3010,203 @@ class EndToEndTests(unittest.TestCase):
         (httpVersion, content) = await deferToThread(run_http2_query)
         self.assertEqual(httpVersion, "HTTP/2")
         self.assertEqual(content, b"hello world")
+
+
+class HTTP2RapidResetTests(unittest.TestCase, HTTP2TestHelpers):
+    """
+    Tests for the peer stream-reset (RST_STREAM) rate limit that defends
+    against the HTTP/2 Rapid Reset attack (CVE-2023-44487).
+    """
+
+    getRequestHeaders = [
+        (b":method", b"GET"),
+        (b":path", b"/"),
+        (b":scheme", b"https"),
+        (b":authority", b"localhost"),
+    ]
+
+    def connectRapidReset(
+        self,
+    ) -> "tuple[task.Clock, H2Connection, StringTransport, FrameFactory, list[int]]":
+        """
+        Build an L{H2Connection} driven by a L{task.Clock} and complete the
+        client connection preface.
+
+        @return: A tuple of the reactor, the connection, its transport, a
+            L{FrameFactory}, and a one-element list holding the next client
+            stream id to use.
+        """
+        reactor = task.Clock()
+        connection = H2Connection(reactor)
+        # requestFactory is assigned by the factory at runtime, so it is not
+        # visible to mypy on H2Connection here.
+        connection.requestFactory = DummyHTTPHandlerProxy
+        transport = StringTransport()
+        connection.makeConnection(transport)
+        frameFactory = FrameFactory()
+        connection.dataReceived(frameFactory.clientConnectionPreface())
+        return reactor, connection, transport, frameFactory, [1]
+
+    def openThenReset(
+        self,
+        connection: "H2Connection",
+        frameFactory: FrameFactory,
+        nextStreamID: list[int],
+        count: int,
+    ) -> None:
+        """
+        Feed C{count} (HEADERS, RST_STREAM) pairs, each opening a request on a
+        fresh stream id that the peer immediately cancels.
+        """
+        data = b""
+        for _ in range(count):
+            streamID = nextStreamID[0]
+            nextStreamID[0] += 2
+            data += frameFactory.buildHeadersFrame(
+                self.getRequestHeaders, streamID=streamID
+            ).serialize()
+            data += frameFactory.buildRstStreamFrame(
+                streamID, errorCode=h2.errors.ErrorCodes.CANCEL
+            ).serialize()
+        connection.dataReceived(data)
+
+    def test_resetFloodIsRejected(self) -> None:
+        """
+        More than C{_resetTokenBurst} peer resets arriving faster than the
+        token bucket refills causes the connection to be closed with a GOAWAY
+        frame carrying ENHANCE_YOUR_CALM.
+        """
+        _, connection, transport, frameFactory, nextStreamID = self.connectRapidReset()
+        self.openThenReset(
+            connection, frameFactory, nextStreamID, connection._resetTokenBurst + 1
+        )
+
+        # Assert on GOAWAY presence, not list position, so a later control frame
+        # after teardown cannot silently flip the assertion.
+        frames = framesFromBytes(transport.value())
+        goaways = [f for f in frames if isinstance(f, hyperframe.frame.GoAwayFrame)]
+        self.assertEqual(len(goaways), 1)
+        self.assertEqual(goaways[0].error_code, h2.errors.ErrorCodes.ENHANCE_YOUR_CALM)
+        self.assertTrue(transport.disconnecting)
+
+    def test_exactBurstAllowed(self) -> None:
+        """
+        Exactly C{_resetTokenBurst} peer resets with no time to refill are
+        allowed because the bucket starts full. Only the reset beyond the burst
+        trips. This pins the lower side of the boundary so an off-by-one cannot
+        disconnect a client that uses its full documented burst allowance.
+        """
+        _, connection, transport, frameFactory, nextStreamID = self.connectRapidReset()
+        self.openThenReset(
+            connection, frameFactory, nextStreamID, connection._resetTokenBurst
+        )
+
+        frames = framesFromBytes(transport.value())
+        self.assertFalse(
+            any(isinstance(f, hyperframe.frame.GoAwayFrame) for f in frames)
+        )
+        self.assertFalse(transport.disconnecting)
+
+    def test_serverInitiatedResetsDoNotConsumeTokens(self) -> None:
+        """
+        Server-initiated aborts (L{H2Connection.abortRequest}, e.g. a request
+        handler cancelling its own stream) must not consume peer-reset tokens:
+        only the remote peer's RST_STREAM floods are rate limited.  A server
+        that aborts far more than a burst of its own streams is never
+        disconnected.  This pins the peer-versus-server distinction the defence
+        depends on.
+        """
+        _, connection, transport, frameFactory, nextStreamID = self.connectRapidReset()
+        for _ in range(connection._resetTokenBurst + 1):
+            streamID = nextStreamID[0]
+            nextStreamID[0] += 2
+            connection.dataReceived(
+                frameFactory.buildHeadersFrame(
+                    self.getRequestHeaders, streamID=streamID
+                ).serialize()
+            )
+            connection.abortRequest(streamID)
+
+        frames = framesFromBytes(transport.value())
+        self.assertFalse(
+            any(isinstance(f, hyperframe.frame.GoAwayFrame) for f in frames)
+        )
+        self.assertFalse(transport.disconnecting)
+
+    def test_sustainedResetsWithinRateAreAllowed(self) -> None:
+        """
+        Peer resets that arrive no faster than the bucket refills never trigger
+        a GOAWAY, even when their number greatly exceeds a single burst: a
+        client that steadily cancels requests is not disconnected.
+        """
+        (
+            reactor,
+            connection,
+            transport,
+            frameFactory,
+            nextStreamID,
+        ) = self.connectRapidReset()
+        for _ in range(connection._resetTokenBurst * 2):
+            self.openThenReset(connection, frameFactory, nextStreamID, 1)
+            reactor.advance(1.0 / connection._resetTokenRate)
+
+        frames = framesFromBytes(transport.value())
+        self.assertFalse(
+            any(isinstance(f, hyperframe.frame.GoAwayFrame) for f in frames)
+        )
+        self.assertFalse(transport.disconnecting)
+
+    def test_resetTokensRefillOverTime(self) -> None:
+        """
+        The bucket refills as time passes: a burst that drains it, followed by
+        a pause and a second burst, is accepted because the pause restores
+        capacity.
+        """
+        (
+            reactor,
+            connection,
+            transport,
+            frameFactory,
+            nextStreamID,
+        ) = self.connectRapidReset()
+        burst = connection._resetTokenBurst
+        self.openThenReset(connection, frameFactory, nextStreamID, burst)
+        reactor.advance(burst / connection._resetTokenRate + 1)
+        self.openThenReset(connection, frameFactory, nextStreamID, burst)
+
+        frames = framesFromBytes(transport.value())
+        self.assertFalse(
+            any(isinstance(f, hyperframe.frame.GoAwayFrame) for f in frames)
+        )
+        self.assertFalse(transport.disconnecting)
+
+    def test_backwardClockDoesNotDrainBucket(self) -> None:
+        """
+        A backward wall-clock step, such as an NTP correction, must not drain
+        the token bucket and disconnect a well-behaved peer. The refill clamps
+        a negative elapsed interval to zero, so a reset arriving after the step
+        spends a single token rather than being charged for the jump.
+        """
+        (
+            reactor,
+            connection,
+            transport,
+            frameFactory,
+            nextStreamID,
+        ) = self.connectRapidReset()
+        # Drain part of the bucket, then simulate the wall clock stepping
+        # backward by recording the last reset in the reactor's future.
+        self.openThenReset(connection, frameFactory, nextStreamID, 100)
+        tokensBeforeStep = connection._resetTokens
+        connection._resetTokenTimestamp = reactor.seconds() + 10000
+
+        self.openThenReset(connection, frameFactory, nextStreamID, 1)
+
+        # The clamp holds elapsed at zero, so exactly one token is spent and the
+        # peer is neither over-charged nor disconnected.
+        self.assertEqual(connection._resetTokens, tokensBeforeStep - 1)
+        frames = framesFromBytes(transport.value())
+        self.assertFalse(
+            any(isinstance(f, hyperframe.frame.GoAwayFrame) for f in frames)
+        )
+        self.assertFalse(transport.disconnecting)

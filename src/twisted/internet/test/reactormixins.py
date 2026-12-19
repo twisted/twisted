@@ -19,8 +19,8 @@ __all__ = ["TestTimeoutError", "ReactorBuilder", "needsRunningReactor"]
 import os
 import signal
 import time
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Callable, cast
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, cast
 
 from zope.interface import Interface
 
@@ -277,7 +277,7 @@ class ReactorBuilder:
                     "under itself"
                 )
         try:
-            assert self.reactorFactory is not None
+            assert self.reactorFactory is not None, "reactorFactory is not provided"
             reactor = self.reactorFactory()
             reactor._originalReactorDict = globalReactor.__dict__
             reactor._originalReactorClass = globalReactor.__class__

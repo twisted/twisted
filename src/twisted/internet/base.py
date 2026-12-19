@@ -12,15 +12,15 @@ import builtins
 import socket  # needed only for sync-dns
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from heapq import heapify, heappop, heappush
 from traceback import format_stack
 from types import FrameType
-from typing import TYPE_CHECKING, Any, Callable, NewType, cast
+from typing import TYPE_CHECKING, Any, NewType, cast
 
 from zope.interface import classImplements, implementer
 
-from twisted.internet import abstract, defer, error, fdesc, main, threads
+from twisted.internet import abstract, defer, error, main, threads
 from twisted.internet._resolver import (
     ComplexResolverSimplifier as _ComplexResolverSimplifier,
     GAIResolver as _GAIResolver,
@@ -1326,7 +1326,6 @@ class BasePort(abstract.FileDescriptor):
     def createInternetSocket(self) -> socket.socket:
         s = socket.socket(self.addressFamily, self.socketType)
         s.setblocking(False)
-        fdesc._setCloseOnExec(s.fileno())
         return s
 
     def doWrite(self) -> Failure | None:

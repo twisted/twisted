@@ -37,7 +37,6 @@ import unittest as pyunit
 import warnings
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from importlib.machinery import SourceFileLoader
 from typing import ParamSpec, Protocol, TextIO, TypeAlias, TypeGuard
 
 from zope.interface import implementer
@@ -93,7 +92,7 @@ def isPackageDirectory(dirname):
     return False
 
 
-@deprecated(Version("Twisted", "NEXT", 0, 0), replacement="os.path.samefile")
+@deprecated(Version("Twisted", 26, 10, 0), replacement="os.path.samefile")
 def samefile(filename1: str, filename2: str) -> bool:
     """
     A hacky implementation of C{os.path.samefile}. Do not use this.
@@ -293,6 +292,7 @@ class TestHolder:
     is concerned, this looks exactly like a unit test.
     """
 
+    skip: str | None = None
     failureException = None
 
     def __init__(self, description):
@@ -732,9 +732,8 @@ class TestLoader:
             within the given package (and so on), otherwise, only inspect
             modules in the package itself.
         """
-        name = reflect.filenameToModuleName(fileName)
         try:
-            module = SourceFileLoader(name, fileName).load_module()
+            module = filenameToModule(fileName)
             return self.loadAnything(module, recurse=recurse)
         except OSError:
             raise ValueError(f"{fileName} is not a Python file.")

@@ -14,9 +14,10 @@ import pickle
 import stat
 import sys
 import time
+from collections.abc import Callable
 from functools import total_ordering
 from pprint import pformat
-from typing import IO, AnyStr, Callable, NoReturn, TypeVar
+from typing import IO, AnyStr, NoReturn, TypeVar
 from unittest import skipIf
 
 from zope.interface.verify import verifyObject
@@ -44,11 +45,11 @@ class BytesTestCase(TestCase):
     Override default method implementations to support byte paths.
     """
 
-    def mktemp(self) -> bytes:
+    def mktemp(self) -> bytes:  # type: ignore[override]
         """
         Return a temporary path, encoded as bytes.
         """
-        return TestCase.mktemp(self).encode("utf-8")  # type:ignore[no-any-return]
+        return TestCase.mktemp(self).encode("utf-8")
 
 
 class AbstractFilePathTests(BytesTestCase):
@@ -870,6 +871,7 @@ class FilePathTests(AbstractFilePathTests):
         self.assertRaises(filepath.InsecurePath, self.path.child, b"CON")
         self.assertRaises(filepath.InsecurePath, self.path.child, b"C:CON")
         self.assertRaises(filepath.InsecurePath, self.path.child, r"C:\CON")
+        self.assertRaises(filepath.InsecurePath, self.path.child, r"\\.\CON")
 
     def testComparison(self) -> None:
         self.assertEqual(filepath.FilePath(b"a"), filepath.FilePath(b"a"))

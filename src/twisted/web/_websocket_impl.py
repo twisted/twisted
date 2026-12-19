@@ -9,9 +9,10 @@ Private implementation module for public L{twisted.web.websocket}.
 from __future__ import annotations
 
 import typing
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import singledispatch
-from typing import Callable, Generic, TypeVar, Union
+from typing import Generic, TypeVar
 
 from zope.interface import implementer
 
@@ -51,6 +52,7 @@ from twisted.web.client import (
     Response,
     _StandardEndpointFactory,
 )
+from twisted.web.http import HTTPChannel
 from twisted.web.http_headers import Headers
 from twisted.web.iweb import IAgentEndpointFactory, IPolicyForHTTPS
 from twisted.web.resource import Resource
@@ -181,7 +183,7 @@ class WebSocketProtocol(typing.Protocol):
 
 
 _WSP = TypeVar("_WSP", covariant=True, bound=WebSocketProtocol)
-_Bootstrap = Callable[[Union[WSConnection, Connection], ITransport], None]
+_Bootstrap = Callable[[WSConnection | Connection, ITransport], None]
 _log = Logger()
 
 
@@ -290,7 +292,7 @@ class WebSocketClientEndpoint:
             target = str(h.replace(scheme="", host="", port=None))
             t.write(wsc.send(WSRequest(h.host, target)))
 
-        connected: _WebSocketWireProtocol[_WSP] = await endpoint.connect(
+        connected: _WebSocketWireProtocol[_WSP] = await endpoint.connect(  # type: ignore[assignment]
             ProtocolFactory.forProtocol(
                 lambda: _WebSocketWireProtocol(
                     WSConnection(ConnectionType.CLIENT),
@@ -309,6 +311,22 @@ def _handleEvent(event: Event, proto: AnyWSWP) -> None:
     """
 
 
+SomeStr = TypeVar("SomeStr", bytes | bytearray, str)
+
+
+@dataclass(slots=True)
+class Buffer(Generic[SomeStr]):
+    data: SomeStr
+
+    def add(self, new: SomeStr) -> None:
+        self.data += new
+
+    def done(self) -> SomeStr:
+        result = self.data
+        self.data = self.data[0:0]
+        return result
+
+
 @implementer(IProtocol)
 @dataclass
 class _WebSocketWireProtocol(Generic[_WSP]):
@@ -325,6 +343,8 @@ class _WebSocketWireProtocol(Generic[_WSP]):
     # Internal state.
     _done: Deferred[_WSP] = field(init=False)
     _rejectResponse: Response | None = None
+    _textBuffer: Buffer[str] = field(default_factory=lambda: Buffer(""))
+    _bytesBuffer: Buffer[bytes | bytearray] = field(default_factory=lambda: Buffer(b""))
 
     def makeConnection(self, transport: ITransport) -> None:
         self.transport = transport
@@ -416,14 +436,50 @@ def _handle_rejectData(event: RejectData, proto: AnyWSWP) -> None:
         proto.transport.loseConnection()
 
 
+CoStr = TypeVar("CoStr", bytes | bytearray, str, covariant=True)
+
+
+class SomeMessage(typing.Protocol[CoStr]):
+    """
+    The properties we rely on from the wsproto text and bytes message types.
+    """
+
+    @property
+    def data(self) -> CoStr:
+        ...
+
+    @property
+    def message_finished(self) -> bool:
+        ...
+
+
+def maybeDeliver(
+    event: SomeMessage[SomeStr],
+    buffer: Buffer[SomeStr],
+    receivedMethod: Callable[[SomeStr], None],
+) -> None:
+    """
+    If it is complete, deliver the given event to the given C{...Received()}
+    method.
+
+    This re-assembles messages from buffered data because, as wsproto explains,
+    "[a websocket event] only represents a single chunk of data and not a full
+    WebSocket message.  You need to buffer and reassemble these chunks to get
+    the full message."
+    """
+    buffer.add(event.data)
+    if event.message_finished:
+        receivedMethod(buffer.done())
+
+
 @_handleEvent.register
 def _handle_textMessage(event: TextMessage, proto: AnyWSWP) -> None:
-    proto._wsp.textMessageReceived(event.data)
+    maybeDeliver(event, proto._textBuffer, proto._wsp.textMessageReceived)
 
 
 @_handleEvent.register
 def _handle_bytesMessage(event: BytesMessage, proto: AnyWSWP) -> None:
-    proto._wsp.bytesMessageReceived(event.data)
+    maybeDeliver(event, proto._bytesBuffer, proto._wsp.bytesMessageReceived)
 
 
 @_handleEvent.register
@@ -484,10 +540,14 @@ class WebSocketResource(Resource):
         assert wsprot is not None, "connection not accepted by twisted"
         toSend = handshake.send(AcceptConnection())
         wscon = handshake.connection
+        assert request.channel is not None, "channel must be active"
         t = request.channel.transport
         assert t is not None, "channel transport not connected"
         assert wscon is not None, "connection not accepted by wsproto"
         wireProto = _WebSocketWireProtocol(wscon, serverBootstrap, wsprot)
+        assert isinstance(
+            request.channel, HTTPChannel
+        ), "can only negotiate websockets over HTTP/1.1."
         request.channel._protocolUpgradeForWebsockets(wireProto)
         t.write(toSend)
         wsprot.negotiationFinished()

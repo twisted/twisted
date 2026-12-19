@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import warnings
 from binascii import hexlify
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import lru_cache
 from hashlib import md5
-from typing import TYPE_CHECKING, Any, Callable, TypeVar
+from typing import TYPE_CHECKING, Any, Self
 
 from zope.interface import Interface, implementer
 
@@ -19,12 +19,11 @@ from OpenSSL.crypto import X509, PKey
 from OpenSSL.SSL import VERIFY_FAIL_IF_NO_PEER_CERT, VERIFY_PEER, Connection
 
 import attr
-from constantly import FlagConstant, Flags, NamedConstant, Names
+from constantly import NamedConstant, Names
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import NameOID
 from incremental import Version
-from typing_extensions import Self
 
 from twisted.internet.abstract import isIPAddress, isIPv6Address
 from twisted.internet.defer import Deferred
@@ -103,58 +102,6 @@ def _getExcludedTLSProtocols(oldest, newest):
     excludedNewer = versions[versions.index(newest) + 1 :] if newest else []
     excludedVersions = excludedOlder + excludedNewer
     return excludedVersions
-
-
-class ProtocolNegotiationSupport(Flags):
-    """
-    L{ProtocolNegotiationSupport} defines flags which are used to indicate the
-    level of ALPN support provided by the TLS backend.
-
-    @cvar NOSUPPORT: There is no support for ALPN.  This is exclusive with
-        L{ALPN}.
-
-    @cvar NPN: The implementation supports Next Protocol Negotiation.  (This
-        flag is provided for compatibility only; Twisted no longer supports
-        Next Protocol Negotiation)
-
-    @cvar ALPN: The implementation supports Application Layer Protocol
-        Negotiation.
-    """
-
-    NPN = FlagConstant(0x0001)
-    ALPN = FlagConstant(0x0002)
-
-
-# FIXME: https://twistedmatrix.com/trac/ticket/8074
-# Currently flags with literal zero values behave incorrectly. However,
-# creating a flag by NOTing a flag with itself appears to work totally fine, so
-# do that instead.
-ProtocolNegotiationSupport.NOSUPPORT = (
-    ProtocolNegotiationSupport.NPN ^ ProtocolNegotiationSupport.NPN
-)
-
-
-def protocolNegotiationMechanisms() -> FlagConstant:
-    """
-    Check whether the installed versions of pyOpenSSL and OpenSSL are recent
-    enough to support ALPN.
-
-    @return: A combination of flags from L{ProtocolNegotiationSupport} that
-        indicate which mechanisms for protocol negotiation are supported.
-    """
-    # TODO: deprecate this, as it will always return ALPN and only ALPN on all
-    # supported versions of OpenSSL.
-    support = ProtocolNegotiationSupport.NOSUPPORT
-    ctx = SSL.Context(SSL.SSLv23_METHOD)
-
-    try:
-        ctx.set_alpn_select_callback(lambda connection, protocols: protocols[0])
-    except (AttributeError, NotImplementedError):
-        pass
-    else:
-        support |= ProtocolNegotiationSupport.ALPN
-
-    return support
 
 
 _x509names = {
@@ -363,9 +310,6 @@ def _handleattrhelper(Class, transport, methodName):
     return Class(cert)
 
 
-_Self = TypeVar("_Self", bound="Certificate")
-
-
 class Certificate(CertBase):
     """
     An x509 certificate.
@@ -385,17 +329,15 @@ class Certificate(CertBase):
 
     @classmethod
     def load(
-        Class: type[_Self],
+        cls,
         requestData: bytes,
         format: int = crypto.FILETYPE_ASN1,
         args: tuple[Any, ...] = (),
-    ) -> _Self:
+    ) -> Self:
         """
         Load a certificate from an ASN.1- or PEM-format string.
-
-        @rtype: C{Class}
         """
-        return Class(crypto.load_certificate(format, requestData), *args)
+        return cls(crypto.load_certificate(format, requestData), *args)
 
     # We can't use super() because it is old style still, so we have to hack
     # around things wanting to call the parent function
@@ -410,13 +352,11 @@ class Certificate(CertBase):
         return self.dump(crypto.FILETYPE_PEM)
 
     @classmethod
-    def loadPEM(Class, data: bytes) -> Certificate:
+    def loadPEM(cls, data: bytes) -> Self:
         """
         Load a certificate from a PEM-format data string.
-
-        @rtype: C{Class}
         """
-        return Class.load(data, crypto.FILETYPE_PEM)
+        return cls.load(data, crypto.FILETYPE_PEM)
 
     @classmethod
     def peerFromTransport(Class, transport):
@@ -1305,8 +1245,8 @@ class OpenSSLCertificateOptions:
         extraCertChain: list[X509] | None = None,
         acceptableCiphers: IAcceptableCiphers | None = None,
         dhParameters: OpenSSLDiffieHellmanParameters | None = None,
-        trustRoot: IOpenSSLTrustRoot | None = None,
-        acceptableProtocols: list[bytes] | None = None,
+        trustRoot: IOpenSSLTrustRoot | Certificate | None = None,
+        acceptableProtocols: Sequence[bytes] | None = None,
         raiseMinimumTo: NamedConstant | None = None,
         insecurelyLowerMinimumTo: NamedConstant | None = None,
         lowerMaximumSecurityTo: NamedConstant | None = None,

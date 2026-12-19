@@ -12,8 +12,9 @@ import os
 import sys
 import time
 import warnings
-from io import IOBase, StringIO
-from typing import Callable, Protocol
+from collections.abc import Callable
+from io import IOBase, StringIO, UnsupportedOperation
+from typing import Protocol
 
 from zope.interface import implementer
 
@@ -1040,3 +1041,10 @@ class StdioOnnaStickTests(unittest.SynchronousTestCase):
             self.getLogMessages(),
             [unicodeString, "Also, " + unicodeString, unicodeString],
         )
+
+    def test_fileno(self) -> None:
+        """
+        Raise an exception since there is no associated file descriptor.
+        """
+        stdio = log.StdioOnnaStick()
+        self.assertRaises(UnsupportedOperation, stdio.fileno)

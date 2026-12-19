@@ -1,3 +1,4 @@
+# -*- test-case-name: twisted.web.test.test_wsgi -*-
 # Copyright (c) Twisted Matrix Laboratories.
 # See LICENSE for details.
 
@@ -187,6 +188,15 @@ class _InputStream:
         return iter(self._wrapped)
 
 
+from string import ascii_lowercase
+
+_wsgiNormalize = {
+    ord("_"): "-",
+    ord("-"): "_",
+    **{ord(v.lower()): v.upper() for v in ascii_lowercase},
+}
+
+
 class _WSGIResponse:
     """
     Helper for L{WSGIResource} which drives the WSGI application using a
@@ -271,7 +281,9 @@ class _WSGIResponse:
         self.request.defaultContentType = None
 
         for name, values in request.requestHeaders.getAllRawHeaders():
-            name = "HTTP_" + _wsgiString(name).upper().replace("-", "_")
+            if b"_" in name:
+                continue
+            name = "HTTP_" + _wsgiString(name).translate(_wsgiNormalize)
             # It might be preferable for http.HTTPChannel to clear out
             # newlines.
             self.environ[name] = ",".join(_wsgiString(v) for v in values).replace(

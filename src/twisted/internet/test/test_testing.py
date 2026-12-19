@@ -6,7 +6,8 @@ Tests for L{twisted.internet.testing}.
 """
 from __future__ import annotations
 
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 from zope.interface.verify import verifyObject
 
@@ -304,6 +305,23 @@ class ReactorTests(TestCase):
 
         reactor.removeWriter(writer)
 
+        self.assertEqual(reactor.getWriters(), [])
+
+    def test_removeAll(self) -> None:
+        """
+        Removed readers and writers are returned and no longer registered.
+        """
+        reader = object()
+        writer = object()
+        reactor = MemoryReactor()
+
+        reactor.addReader(reader)
+        reactor.addWriter(writer)
+
+        result = reactor.removeAll()
+
+        self.assertCountEqual(result, [reader, writer])
+        self.assertEqual(reactor.getReaders(), [])
         self.assertEqual(reactor.getWriters(), [])
 
     def test_call_when_running(self) -> None:

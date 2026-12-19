@@ -12,8 +12,8 @@ import base64
 import errno
 import os
 import sys
-from collections.abc import Iterable, Sequence
-from os import listdir, stat, utime
+from collections.abc import Callable, Iterable, Sequence
+from os import fsdecode, listdir, stat, utime
 from os.path import (
     abspath,
     basename,
@@ -44,11 +44,10 @@ from stat import (
 from typing import (
     IO,
     TYPE_CHECKING,
-    Any,
     AnyStr,
-    Callable,
     Generic,
     Literal,
+    Self,
     TypeVar,
     cast,
     overload,
@@ -60,7 +59,6 @@ if TYPE_CHECKING:
 from zope.interface import Attribute, Interface, implementer
 
 from twisted.python.compat import cmp, comparable
-from twisted.python.runtime import platform
 from twisted.python.util import FancyEqMixin
 from twisted.python.win32 import (
     ERROR_DIRECTORY,
@@ -70,17 +68,48 @@ from twisted.python.win32 import (
     O_BINARY,
 )
 
+if sys.version_info <= (3, 12):
+    from pathlib import PureWindowsPath
+
 # Please keep this as light as possible on other Twisted imports; many, many
 # things import this module, and it would be good if it could easily be
 # modified for inclusion in the standard library.  --glyph
 
-
 _CREATE_FLAGS = os.O_EXCL | os.O_CREAT | os.O_RDWR | O_BINARY
-_Self = TypeVar("_Self", bound="AbstractFilePath[Any]")
 
 
 randomBytes = os.urandom
 armor = base64.urlsafe_b64encode
+
+if sys.platform == "win32":
+    _IS_WINDOWS = True
+    if sys.version_info < (3, 13):
+
+        def _isreserved(x: AnyStr) -> bool:
+            return PureWindowsPath(fsdecode(x)).is_reserved()
+
+    else:
+        from os.path import isreserved as _isreserved
+
+else:
+    _IS_WINDOWS = False
+
+    if TYPE_CHECKING:
+        # never called on anything but Windows.
+        def _isreserved(x: AnyStr) -> bool:
+            ...
+
+
+def _windowsChecks(path: AnyStr, norm: AnyStr) -> None:
+    """
+    Child-path checks for specifically to perform on Windows platforms and not
+    elsewhere.
+    """
+    if _coerceToFilesystemEncoding(path, ":") in path:
+        # Catch paths like C:blah that don't have a slash
+        raise InsecurePath(f"{path!r} contains a colon.")
+    if _isreserved(norm):
+        raise InsecurePath(f"{path!r} is a reserved Windows path.")
 
 
 class IFilePath(Interface):
@@ -296,8 +325,6 @@ class AbstractFilePath(Generic[AnyStr]):
     @ivar path: Subclasses must set this variable.
     """
 
-    Selfish = TypeVar("Selfish", bound="AbstractFilePath[AnyStr]")
-
     path: AnyStr
 
     def getAccessTime(self) -> float:
@@ -385,7 +412,7 @@ class AbstractFilePath(Generic[AnyStr]):
             path = parent
             parent = parent.parent()
 
-    def children(self: _Self) -> Iterable[_Self]:
+    def children(self) -> Iterable[Self]:
         """
         List the children of this path object.
 
@@ -429,16 +456,16 @@ class AbstractFilePath(Generic[AnyStr]):
         result = []
         for name in subnames:
             # It's not possible to tell mypy that child/clone etc must be
-            # overridden to return respecializable forms of _Self, but they
+            # overridden to return respecializable forms of Self, but they
             # must, so we will say that they are.
-            child: _Self = self.child(name)  # type:ignore[assignment]
+            child: Self = self.child(name)  # type:ignore[assignment]
             result.append(child)
         return result
 
     def walk(
-        self: _Self,
-        descend: Callable[[_Self], bool] | None = None,
-    ) -> Iterable[_Self]:
+        self,
+        descend: Callable[[Self], bool] | None = None,
+    ) -> Iterable[Self]:
         """
         Yield myself, then each of my children, and each of those children's
         children in turn.
@@ -469,7 +496,7 @@ class AbstractFilePath(Generic[AnyStr]):
                 else:
                     yield c
 
-    def sibling(self: _Self, path: OtherAnyStr) -> AbstractFilePath[OtherAnyStr]:
+    def sibling(self, path: OtherAnyStr) -> AbstractFilePath[OtherAnyStr]:
         """
         Return a L{FilePath} with the same directory as this instance but with
         a basename of C{path}.
@@ -509,7 +536,7 @@ class AbstractFilePath(Generic[AnyStr]):
             path = path.child(name)
         return path
 
-    def segmentsFrom(self: _Self, ancestor: _Self) -> list[AnyStr]:
+    def segmentsFrom(self, ancestor: Self) -> list[AnyStr]:
         """
         Return a list of segments between a child and its ancestor.
 
@@ -529,7 +556,7 @@ class AbstractFilePath(Generic[AnyStr]):
         # work on win32 and for zipfiles; later I will deterimine if the
         # obvious fast implemenation does the right thing too
         f = self
-        p: _Self = f.parent()  # type:ignore[assignment]
+        p: Self = f.parent()  # type:ignore[assignment]
         segments: list[AnyStr] = []
         while f != ancestor and p != f:
             segments[0:0] = [f.basename()]
@@ -766,7 +793,7 @@ class FilePath(AbstractFilePath[AnyStr]):
 
     if TYPE_CHECKING:
 
-        def sibling(self: _Self, path: OtherAnyStr) -> FilePath[OtherAnyStr]:
+        def sibling(self, path: OtherAnyStr) -> FilePath[OtherAnyStr]:
             ...
 
         def descendant(self, segments: Sequence[OtherAnyStr]) -> FilePath[OtherAnyStr]:
@@ -899,18 +926,13 @@ class FilePath(AbstractFilePath[AnyStr]):
         @return: The child path.
         @rtype: L{FilePath} with a mode equal to the type of C{path}.
         """
-        colon = _coerceToFilesystemEncoding(path, ":")
+        norm = normpath(path)
         sep = _coerceToFilesystemEncoding(path, os.sep)
         ourPath = self._getPathAsSameTypeAs(path)
-
-        if platform.isWindows() and path.count(colon):
-            # Catch paths like C:blah that don't have a slash
-            raise InsecurePath(f"{path!r} contains a colon.")
-
-        norm = normpath(path)
         if sep in norm:
             raise InsecurePath(f"{path!r} contains one or more directory separators")
-
+        if _IS_WINDOWS:
+            _windowsChecks(norm, path)
         newpath = abspath(joinpath(ourPath, norm))
         if not newpath.startswith(ourPath):
             raise InsecurePath(f"{newpath!r} is not a child of {ourPath!r}")
@@ -1169,7 +1191,7 @@ class FilePath(AbstractFilePath[AnyStr]):
         @rtype: L{int}
         @since: 11.0
         """
-        if platform.isWindows():
+        if _IS_WINDOWS:
             raise NotImplementedError
 
         st = self._statinfo
@@ -1193,7 +1215,7 @@ class FilePath(AbstractFilePath[AnyStr]):
 
         @since: 11.0
         """
-        if platform.isWindows():
+        if _IS_WINDOWS:
             raise NotImplementedError
 
         st = self._statinfo
@@ -1219,7 +1241,7 @@ class FilePath(AbstractFilePath[AnyStr]):
         @rtype: L{int}
         @since: 11.0
         """
-        if platform.isWindows():
+        if _IS_WINDOWS:
             raise NotImplementedError
 
         st = self._statinfo
@@ -1239,7 +1261,7 @@ class FilePath(AbstractFilePath[AnyStr]):
         @rtype: L{int}
         @since: 11.0
         """
-        if platform.isWindows():
+        if _IS_WINDOWS:
             raise NotImplementedError
 
         st = self._statinfo
@@ -1259,7 +1281,7 @@ class FilePath(AbstractFilePath[AnyStr]):
         @rtype: L{int}
         @since: 11.0
         """
-        if platform.isWindows():
+        if _IS_WINDOWS:
             raise NotImplementedError
 
         st = self._statinfo
@@ -1566,7 +1588,7 @@ class FilePath(AbstractFilePath[AnyStr]):
         sib = self.temporarySibling(ext)
         with sib.open("w") as f:
             f.write(content)
-        if platform.isWindows() and exists(self.path):
+        if _IS_WINDOWS and exists(self.path):
             os.unlink(self.path)
         os.rename(sib.path, self.asBytesMode().path)
 

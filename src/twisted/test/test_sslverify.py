@@ -726,6 +726,7 @@ class OpenSSLOptionsTestsMixin:
     that creates TLS a connections with them.
     """
 
+    skip = None
     if skipSSL:
         skip = skipSSL
 
@@ -2599,14 +2600,6 @@ class ALPNTests(TestCase):
         viaFactory: bool = False,
     ) -> tuple[bytes | None, Failure | None]:
         return negotiateProtocol(serverProtocols, clientProtocols, viaFactory)
-
-    def test_nextProtocolMechanismsALPNIsSupported(self) -> None:
-        """
-        When ALPN is available on a platform, protocolNegotiationMechanisms
-        includes ALPN in the suported protocols.
-        """
-        supportedProtocols = sslverify.protocolNegotiationMechanisms()
-        self.assertTrue(sslverify.ProtocolNegotiationSupport.ALPN in supportedProtocols)
 
     def test_connectionCreatorNegotiation(self) -> None:
         protocols = [b"a", b"b"]

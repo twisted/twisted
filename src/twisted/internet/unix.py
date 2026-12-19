@@ -17,7 +17,7 @@ import socket
 import stat
 import struct
 from errno import EAGAIN, ECONNREFUSED, EINTR, EMSGSIZE, ENOBUFS, EWOULDBLOCK
-from typing import Any
+from typing import Any, cast
 
 from zope.interface import implementedBy, implementer, implementer_only
 
@@ -290,11 +290,15 @@ class Server(_SendmsgMixin, tcp.Server):
         proto.makeConnection(self)
         return self
 
-    def getHost(self):
+    # UNIX transports inherit ITCPTransport for its socket-option methods, but
+    # their endpoints are UNIXAddress instances rather than IP addresses.
+    # FIXME: https://github.com/twisted/twisted/issues/12369
+    def getHost(self) -> address.UNIXAddress:  # type: ignore[override]
         return address.UNIXAddress(self.socket.getsockname())
 
-    def getPeer(self):
-        return address.UNIXAddress(self.hostname or None)
+    def getPeer(self) -> address.UNIXAddress:  # type: ignore[override]
+        name = cast(bytes | str | None, self.hostname or None)
+        return address.UNIXAddress(name)
 
     def getTcpNoDelay(self):
         """
@@ -355,9 +359,8 @@ class Port(_UNIXPort, tcp.Port):
         reactor: Any = None,
         wantPID: int = 0,
     ) -> None:
-        tcp.Port.__init__(
-            self, self._buildAddr(fileName).name, factory, backlog, reactor=reactor
-        )
+        tcp.Port.__init__(self, 0, factory, backlog, reactor=reactor)
+        self._bindPath = self._buildAddr(fileName).name
         self.mode = mode
         self.wantPID = wantPID
         self._preexistingSocket = None
@@ -386,7 +389,7 @@ class Port(_UNIXPort, tcp.Port):
         if hasattr(self, "socket"):
             return "<{} on {!r}>".format(
                 factoryName,
-                _coerceToFilesystemEncoding("", self.port),
+                _coerceToFilesystemEncoding("", self._bindPath),
             )
         else:
             return f"<{factoryName} (not listening)>"
@@ -406,13 +409,15 @@ class Port(_UNIXPort, tcp.Port):
             "%s starting on %r"
             % (
                 self._getLogPrefix(self.factory),
-                _coerceToFilesystemEncoding("", self.port),
+                _coerceToFilesystemEncoding("", self._bindPath),
             )
         )
         if self.wantPID:
-            self.lockFile = lockfile.FilesystemLock(self.port + b".lock")
+            self.lockFile = lockfile.FilesystemLock(self._bindPath + b".lock")
             if not self.lockFile.lock():
-                raise error.CannotListenError(None, self.port, "Cannot acquire lock")
+                raise error.CannotListenError(
+                    None, self._bindPath, "Cannot acquire lock"
+                )
             else:
                 if not self.lockFile.clean:
                     try:
@@ -421,8 +426,15 @@ class Port(_UNIXPort, tcp.Port):
                         # If it fails, there's not much else we can
                         # do.  The bind() below will fail with an
                         # exception that actually propagates.
-                        if stat.S_ISSOCK(os.stat(self.port).st_mode):
-                            os.remove(self.port)
+
+                        # The S_ISSOCK check is to avoid deleting
+                        # non-socket files, for example from a typo or
+                        # other mistake in the provided path. See also:
+                        # https://github.com/twisted/twisted/issues/12785
+                        if stat.S_ISSOCK(
+                            os.stat(self._bindPath).st_mode
+                        ):  # pragma: no branch
+                            os.remove(self._bindPath)
                     except BaseException:
                         pass
 
@@ -434,13 +446,13 @@ class Port(_UNIXPort, tcp.Port):
                 self._preexistingSocket = None
             else:
                 skt = self.createInternetSocket()
-                skt.bind(self.port)
+                skt.bind(self._bindPath)
         except OSError as le:
-            raise error.CannotListenError(None, self.port, le)
+            raise error.CannotListenError(None, self._bindPath, le)
         else:
-            if _inFilesystemNamespace(self.port):
+            if _inFilesystemNamespace(self._bindPath):
                 # Make the socket readable and writable to the world.
-                os.chmod(self.port, self.mode)
+                os.chmod(self._bindPath, self.mode)
             skt.listen(self.backlog)
             self.connected = True
             self.socket = skt
@@ -457,14 +469,14 @@ class Port(_UNIXPort, tcp.Port):
             % (
                 _coerceToFilesystemEncoding(
                     "",
-                    self.port,
+                    self._bindPath,
                 )
             )
         )
 
     def connectionLost(self, reason):
-        if _inFilesystemNamespace(self.port):
-            os.unlink(self.port)
+        if _inFilesystemNamespace(self._bindPath):
+            os.unlink(self._bindPath)
         if self.lockFile is not None:
             self.lockFile.unlock()
         tcp.Port.connectionLost(self, reason)
@@ -488,10 +500,13 @@ class Client(_SendmsgMixin, tcp.BaseClient):
             self._finishInit(None, None, error.BadFileError(filename), reactor)
         self._finishInit(self.doConnect, self.createInternetSocket(), None, reactor)
 
-    def getPeer(self):
+    # UNIX transports inherit ITCPTransport for its socket-option methods, but
+    # their endpoints are UNIXAddress instances rather than IP addresses.
+    # FIXME: https://github.com/twisted/twisted/issues/12369
+    def getPeer(self) -> address.UNIXAddress:  # type: ignore[override]
         return address.UNIXAddress(self.addr)
 
-    def getHost(self):
+    def getHost(self) -> address.UNIXAddress:  # type: ignore[override]
         return address.UNIXAddress(None)
 
     def getTcpNoDelay(self):

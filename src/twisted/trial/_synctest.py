@@ -16,9 +16,9 @@ import tempfile
 import types
 import unittest as pyunit
 import warnings
-from collections.abc import Coroutine, Generator, Iterable
+from collections.abc import Callable, Coroutine, Generator, Iterable
 from dis import findlinestarts as _findlinestarts
-from typing import Any, Callable, NoReturn, TypeVar
+from typing import Any, NoReturn, TypeVar
 
 # Python 2.7 and higher has skip support built-in
 from unittest import SkipTest
@@ -951,6 +951,7 @@ class SynchronousTestCase(_Assertions):
     """
 
     failureException = FailTest
+    skip: str | None
 
     def __init__(self, methodName="runTest"):
         super().__init__(methodName)
@@ -1308,7 +1309,7 @@ class SynchronousTestCase(_Assertions):
 
         return result
 
-    def mktemp(self):
+    def mktemp(self) -> str:
         """
         Create a new path name which can be used for a new file or directory.
 
@@ -1321,7 +1322,6 @@ class SynchronousTestCase(_Assertions):
         closing it).
 
         @return: The newly created path
-        @rtype: C{str}
         """
         MAX_FILENAME = 32  # some platforms limit lengths of filenames
         base = os.path.join(
