@@ -208,7 +208,7 @@ def parametrizeTimeoutMixin(
     # _negotiatedHTTPVersionProtocol, but we need to do it because
     # policies.TimeoutMixin doesn't accept a reactor on the object.
     # See https://twistedmatrix.com/trac/ticket/8488
-    protocol._actualProtocol.callLater = reactor.callLater  # type:ignore[assignment]
+    protocol._actualProtocol.callLater = reactor.callLater  # type: ignore[assignment]
     return protocol
 
 
@@ -1023,7 +1023,7 @@ class NegotiatedHTTPChannelTests(unittest.TestCase):
         # Clumsily (legacy-style, since the tested behavior is predicated on
         # attribute existence rather than actually implementing the protocol)
         # emulate L{twisted.internet.interfaces.INegotiated}
-        transport.negotiatedProtocol = b"h2"  # type:ignore[attr-defined]
+        transport.negotiatedProtocol = b"h2"  # type: ignore[attr-defined]
 
         negotiatedProtocol = http._negotiatedHTTPVersionProtocol(http.HTTPFactory())
         negotiatedProtocol.requestFactory = DummyHTTPHandlerProxy
@@ -2468,15 +2468,12 @@ GET /?key=value&multiple=two+words&multiple=more%20words&empty= HTTP/1.0
         from the C{content} attribute.
         """
         query = "key=value&multiple=two+words&multiple=more%20words&empty="
-        httpRequest = networkString(
-            """\
+        httpRequest = networkString("""\
 POST / HTTP/1.0
 Content-Length: %d
 Content-Type: application/x-www-form-urlencoded
 
-%s"""
-            % (len(query), query)
-        )
+%s""" % (len(query), query))
 
         method = []
         args = []
@@ -3965,7 +3962,7 @@ class RequestTests(SynchronousTestCase, ResponseTestMixin):
         factory = http.HTTPFactory()
         factory.timeOut = None
         factory._logDateTime = "sometime"
-        factory._logDateTimeCall = True  # type:ignore
+        factory._logDateTimeCall = True  # type: ignore
 
         # Here we are asserting a few legacy / compatibility features of the
         # writable logFile attribute, which used to be effectively an
@@ -4006,7 +4003,7 @@ class RequestTests(SynchronousTestCase, ResponseTestMixin):
             proto.dataReceived(x)
 
         # we're just testing HTTP/1.1 here, not HTTP/2
-        proto._actualProtocol.requests[0].finish()  # type:ignore[union-attr]
+        proto._actualProtocol.requests[0].finish()  # type: ignore[union-attr]
 
         # A log message should be written out
         self.assertIn(b'sometime "GET /path HTTP/1.1"', logFile.getvalue())
