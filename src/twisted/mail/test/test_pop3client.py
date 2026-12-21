@@ -210,6 +210,30 @@ class POP3ClientListTests(TestCase):
         p.dataReceived(b"1 3\r\n2 2\r\n3 1\r\n.\r\n")
         return d.addCallback(self.assertEqual, [3, 2, 1])
 
+    def testListSizeSparseIndexRejected(self):
+        """
+        A LIST response line with an enormous message number fails the
+        deferred with L{ValueError} instead of allocating a huge list.
+        """
+        p, t = setUp()
+        d = p.listSize()
+        self.assertEqual(t.value(), b"LIST\r\n")
+        p.dataReceived(b"+OK Here it comes\r\n")
+        p.dataReceived(b"1 3\r\n30000000 2\r\n.\r\n")
+        return self.assertFailure(d, ValueError)
+
+    def testListUIDSparseIndexRejected(self):
+        """
+        A UIDL response line with an enormous message number fails the
+        deferred with L{ValueError} instead of allocating a huge list.
+        """
+        p, t = setUp()
+        d = p.listUID()
+        self.assertEqual(t.value(), b"UIDL\r\n")
+        p.dataReceived(b"+OK Here it comes\r\n")
+        p.dataReceived(b"1 abc\r\n30000000 def\r\n.\r\n")
+        return self.assertFailure(d, ValueError)
+
     def testListSizeWithConsumer(self):
         p, t = setUp()
         c = ListConsumer()

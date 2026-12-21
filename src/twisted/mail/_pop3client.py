@@ -29,6 +29,11 @@ OK = b"+OK"
 ERR = b"-ERR"
 
 
+# Largest 0-based message index accepted when building a LIST or UIDL result,
+# so a single response line cannot force an arbitrarily large allocation.
+_MAX_LIST_INDEX = 1_000_000
+
+
 class _ListSetter:
     """
     A utility class to construct a list from a multi-line response accounting
@@ -51,6 +56,7 @@ class _ListSetter:
             passed in.
         """
         self.L = L
+        self.error = None
 
     def setitem(self, itemAndValue):
         """
@@ -62,6 +68,16 @@ class _ListSetter:
         is an L{object} to put in the list.
         """
         (item, value) = itemAndValue
+        if self.error is not None:
+            return
+        if item >= _MAX_LIST_INDEX:
+            # A hostile or broken server could otherwise make us allocate
+            # an arbitrarily large list from a single short response line.
+            self.error = ValueError(
+                f"POP3 message index {item + 1} exceeds the supported maximum "
+                f"of {_MAX_LIST_INDEX}"
+            )
+            return
         diff = item - len(self.L) + 1
         if diff > 0:
             self.L.extend([None] * diff)
@@ -994,8 +1010,16 @@ class POP3Client(basic.LineOnlyReceiver, policies.TimeoutMixin):
         """
         if consumer is None:
             L = []
-            consumer = _ListSetter(L).setitem
-            return self.sendLong(cmd, args, consumer, xform).addCallback(lambda r: L)
+            setter = _ListSetter(L)
+
+            def _checkResult(result):
+                if setter.error is not None:
+                    raise setter.error
+                return L
+
+            return self.sendLong(cmd, args, setter.setitem, xform).addCallback(
+                _checkResult
+            )
         return self.sendLong(cmd, args, consumer, xform)
 
     def _consumeOrAppend(self, cmd, args, consumer, xform):

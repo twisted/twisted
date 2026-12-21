@@ -1,0 +1,1 @@
+The POP3 client's listSize and listUID now fail with ValueError, instead of allocating an arbitrarily large list, when a server sends a message number above 1,000,000.
