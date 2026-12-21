@@ -4,6 +4,7 @@
 """
 Tests for L{twisted.web.static}.
 """
+
 from __future__ import annotations
 
 import errno
@@ -675,7 +676,7 @@ class StaticFileTests(TestCase):
             self._fileEverOpened = True
             return fakeFile
 
-        file.open = opened  # type:ignore[method-assign,assignment]
+        file.open = opened  # type: ignore[method-assign,assignment]
         return fakeFile, file
 
     def test_HEADClosesFile(self) -> None:
@@ -698,8 +699,8 @@ class StaticFileTests(TestCase):
         request = DummyRequest([b""])
         request.method = b"GET"
         # This request will always return saying that it is cached
-        request.setLastModified = (  # type:ignore[method-assign]
-            lambda _: http.CACHED  # type:ignore[assignment]
+        request.setLastModified = (  # type: ignore[method-assign]
+            lambda _: http.CACHED  # type: ignore[assignment]
         )
         self.successResultOf(_render(file, request))
         self.assertEqual(b"".join(request.written), b"")

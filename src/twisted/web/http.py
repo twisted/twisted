@@ -337,13 +337,13 @@ def _getMultiPartArgs(content: bytes, ctype: bytes) -> dict[bytes, list[bytes]]:
     part: Message
     # "per Python docs, a list of Message objects when is_multipart() is True,
     # or a string when is_multipart() is False"
-    for part in msg.get_payload():  # type:ignore[assignment]
+    for part in msg.get_payload():  # type: ignore[assignment]
         name: str | None = part.get_param(
             "name", header="content-disposition"
-        )  # type:ignore[assignment]
+        )  # type: ignore[assignment]
         if not name:
             continue
-        payload: bytes = part.get_payload(decode=True)  # type:ignore[assignment]
+        payload: bytes = part.get_payload(decode=True)  # type: ignore[assignment]
         result[name.encode("utf8")].append(payload)
     return result
 
@@ -361,7 +361,7 @@ def urlparse(url: bytes) -> ParseResultBytes:
     @return: The scheme, net location, path, params, query string, and fragment
         of the URL - all as C{bytes}.
     """
-    if isinstance(url, str):  # type:ignore[unreachable]
+    if isinstance(url, str):  # type: ignore[unreachable]
         raise TypeError("url must be bytes, not unicode")
     scheme, netloc, path, params, query, fragment = _urlparse(url)
     return ParseResultBytes(scheme, netloc, path, params, query, fragment)
@@ -614,7 +614,7 @@ class HTTPClient(basic.LineReceiver):
     handleResponse: Callable[[bytes], None]
 
     def sendCommand(self, command: bytes, path: bytes) -> None:
-        self.transport.writeSequence(  # type:ignore[union-attr]
+        self.transport.writeSequence(  # type: ignore[union-attr]
             [command, b" ", path, b" HTTP/1.0\r\n"]
         )
 
@@ -627,7 +627,7 @@ class HTTPClient(basic.LineReceiver):
         self.transport.writeSequence([santizedName, b": ", santizedValue, b"\r\n"])
 
     def endHeaders(self) -> None:
-        self.transport.write(b"\r\n")  # type:ignore[union-attr]
+        self.transport.write(b"\r\n")  # type: ignore[union-attr]
 
     def extractHeader(self, header: bytes) -> None:
         """
@@ -822,7 +822,7 @@ class Request:
     etag: bytes | None = None
     lastModified: float | None = None
     args: dict[bytes, list[bytes]] | None = None
-    path: bytes = None  # type:ignore[assignment]
+    path: bytes = None  # type: ignore[assignment]
     content: BinaryIO | None = None
     channel: ChannelDefinition | None
     cookies: list[bytes]
@@ -1203,12 +1203,12 @@ class Request:
 
             # if this is a "HEAD" request, we shouldn't return any data
             if self.method == b"HEAD":
-                self.write = lambda data: None  # type:ignore[method-assign]
+                self.write = lambda data: None  # type: ignore[method-assign]
                 return
 
             # for certain result codes, we should never return any data
             if self.code in NO_BODY_CODES:
-                self.write = lambda data: None  # type:ignore[method-assign]
+                self.write = lambda data: None  # type: ignore[method-assign]
                 return
 
         self.sentLength = self.sentLength + len(data)
@@ -1460,7 +1460,7 @@ class Request:
             match = _hostHeaderExpression.match(host)
             if match is not None:
                 return match.group("host")
-        return networkString(self.getHost().host)  # type:ignore[attr-defined]
+        return networkString(self.getHost().host)  # type: ignore[attr-defined]
 
     def getHost(self) -> IAddress:
         """
@@ -2424,8 +2424,8 @@ class HTTPChannel(basic.LineReceiver, policies.TimeoutMixin):
             transport, which will fully handle all delivered data for this
             channel.
         """
-        self.dataReceived = protocol.dataReceived  # type:ignore[method-assign]
-        self.connectionLost = protocol.connectionLost  # type:ignore[method-assign]
+        self.dataReceived = protocol.dataReceived  # type: ignore[method-assign]
+        self.connectionLost = protocol.connectionLost  # type: ignore[method-assign]
         assert (
             self.transport is not None
         ), "websocket upgraded attempted on disconnected HTTP channel"
@@ -2649,7 +2649,7 @@ class HTTPChannel(basic.LineReceiver, policies.TimeoutMixin):
 
         @param data: The data chunk to write to the response stream.
         """
-        self.transport.write(data)  # type:ignore[union-attr]
+        self.transport.write(data)  # type: ignore[union-attr]
 
     def writeSequence(self, iovec: Iterable[bytes]) -> None:
         """
@@ -2659,7 +2659,7 @@ class HTTPChannel(basic.LineReceiver, policies.TimeoutMixin):
 
         @return: L{None}
         """
-        self.transport.writeSequence(iovec)  # type:ignore[union-attr]
+        self.transport.writeSequence(iovec)  # type: ignore[union-attr]
 
     def getPeer(self) -> IAddress:
         """
@@ -2667,7 +2667,7 @@ class HTTPChannel(basic.LineReceiver, policies.TimeoutMixin):
 
         @return: The address of the remote client of the connection (the peer).
         """
-        return self.transport.getPeer()  # type:ignore[union-attr]
+        return self.transport.getPeer()  # type: ignore[union-attr]
 
     def getHost(self) -> IAddress:
         """
@@ -2676,7 +2676,7 @@ class HTTPChannel(basic.LineReceiver, policies.TimeoutMixin):
         @return: The address that the remote client of the connection (the
             peer) is connected to.
         """
-        return self.transport.getHost()  # type:ignore[union-attr]
+        return self.transport.getHost()  # type: ignore[union-attr]
 
     def loseConnection(self) -> None:
         """
@@ -2725,7 +2725,7 @@ class HTTPChannel(basic.LineReceiver, policies.TimeoutMixin):
             pushProducer = pushConverter
         else:
             # 'streaming' is an assertion that this interface is provided
-            pushProducer = producer  # type:ignore[assignment]
+            pushProducer = producer  # type: ignore[assignment]
 
         self._requestProducer = pushProducer
         self._requestProducerStreaming = streaming
@@ -2986,12 +2986,12 @@ class _NegotiatedHTTPVersionProtocol(proxyForInterface(IProtocol, "_actualProtoc
 
     _negotiatedProtocol: bytes | None = None
     _requestFactory: _SomeRequestFactory = Request
-    _factory: HTTPFactory = None  # type:ignore[assignment]
-    _site: Site = None  # type:ignore[assignment]
+    _factory: HTTPFactory = None  # type: ignore[assignment]
+    _site: Site = None  # type: ignore[assignment]
     _timeOut: int | None = None
     _callLater: Callable[
         [float, Callable[[], None]], IDelayedCall
-    ] = None  # type:ignore[assignment]
+    ] = None  # type: ignore[assignment]
     _actualProtocol: HTTPChannel | H2Connection
 
     @property
@@ -3039,7 +3039,7 @@ class _NegotiatedHTTPVersionProtocol(proxyForInterface(IProtocol, "_actualProtoc
 
         @return: the site object from the backing channel, if any.
         """
-        return self._actualProtocol.site  # type:ignore[union-attr]
+        return self._actualProtocol.site  # type: ignore[union-attr]
 
     @site.setter
     def site(self, value: Site) -> None:
@@ -3055,7 +3055,7 @@ class _NegotiatedHTTPVersionProtocol(proxyForInterface(IProtocol, "_actualProtoc
         @param value: The L{twisted.web.server.Site} object to set.
         """
         self._site = value
-        self._actualProtocol.site = value  # type:ignore[union-attr]
+        self._actualProtocol.site = value  # type: ignore[union-attr]
 
     @property
     def timeOut(self) -> int | None:
@@ -3096,7 +3096,7 @@ class _NegotiatedHTTPVersionProtocol(proxyForInterface(IProtocol, "_actualProtoc
         @param value: The new callback to use.
         """
         self._callLater = value
-        self._actualProtocol.callLater = value  # type:ignore[method-assign]
+        self._actualProtocol.callLater = value  # type: ignore[method-assign]
 
     def dataReceived(self, data: bytes) -> None:
         """
@@ -3135,7 +3135,7 @@ class _NegotiatedHTTPVersionProtocol(proxyForInterface(IProtocol, "_actualProtoc
                 self._actualProtocol.site = self._site
                 self._actualProtocol.factory = self._factory
                 self._actualProtocol.timeOut = self._timeOut
-                self._actualProtocol.callLater = (  # type:ignore[method-assign]
+                self._actualProtocol.callLater = (  # type: ignore[method-assign]
                     self._callLater
                 )
                 self._actualProtocol.makeConnection(transport)
@@ -3233,7 +3233,7 @@ class HTTPFactory(protocol.ServerFactory[_NegotiatedHTTPVersionProtocol]):
         """
         if reactor is None:
             from twisted.internet import reactor
-        self.reactor: IReactorTime = reactor  # type:ignore[assignment]
+        self.reactor: IReactorTime = reactor  # type: ignore[assignment]
 
         if logPath is not None:
             logPath = os.path.abspath(logPath)
@@ -3269,7 +3269,7 @@ class HTTPFactory(protocol.ServerFactory[_NegotiatedHTTPVersionProtocol]):
     def _set_logFile(self, newLogFile: BufferedIOBase | _MinimalLogFile) -> None:
         if isinstance(newLogFile, BufferedIOBase):
             newLogFile = TextIOWrapper(
-                newLogFile,  # type:ignore[type-var]
+                newLogFile,  # type: ignore[type-var]
                 "utf-8",
                 write_through=True,
                 newline="\n",
@@ -3295,11 +3295,11 @@ class HTTPFactory(protocol.ServerFactory[_NegotiatedHTTPVersionProtocol]):
         # ideally be resolved by passing the reactor more generally to the
         # HTTPChannel, but that won't work for the TimeoutMixin until we fix
         # https://twistedmatrix.com/trac/ticket/8488
-        p.callLater = self.reactor.callLater  # type:ignore[union-attr]
+        p.callLater = self.reactor.callLater  # type: ignore[union-attr]
 
         # timeOut needs to be on the Protocol instance cause
         # TimeoutMixin expects it there
-        p.timeOut = self.timeOut  # type:ignore[union-attr]
+        p.timeOut = self.timeOut  # type: ignore[union-attr]
         return p
 
     def startFactory(self) -> None:
