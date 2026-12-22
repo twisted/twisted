@@ -856,6 +856,14 @@ class FilePathTests(AbstractFilePathTests):
         self.assertRaises(filepath.InsecurePath, self.path.child, b"../..")
 
     @skipIf(platform.getType() != "win32", "Test will run only on Windows.")
+    def testChildWin32(self) -> None:
+        """
+        C{FilePath.child} works on Windows with Python 3.12.
+        """
+        child = self.path.child(b"child")
+        self.assertEqual(child.basename(), b"child")
+
+    @skipIf(platform.getType() != "win32", "Test will run only on Windows.")
     def testInsecureWin32(self) -> None:
         self.assertRaises(filepath.InsecurePath, self.path.child, b"..\\..")
         self.assertRaises(filepath.InsecurePath, self.path.child, b"C:randomfile")
