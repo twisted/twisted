@@ -1,0 +1,1 @@
+twisted.mail.pop3.POP3 now rejects USER, PASS, APOP and AUTH commands after authentication.

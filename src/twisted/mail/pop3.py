@@ -688,6 +688,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type args: L{bytes} or L{None}
         @param args: The name of an authentication mechanism.
         """
+        if self.mbox is not None:
+            self.failResponse(b"Command not valid in this state")
+            return
         if not getattr(self.factory, "challengers", None):
             self.failResponse(b"AUTH extension unsupported")
             return
@@ -753,6 +756,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type digest: L{bytes}
         @param digest: An MD5 digest string.
         """
+        if self.mbox is not None:
+            self.failResponse(b"Command not valid in this state")
+            return
         d = defer.maybeDeferred(self.authenticateUserAPOP, user, digest)
         d.addCallbacks(
             self._cbMailbox, self._ebMailbox, callbackArgs=(user,)
@@ -829,6 +835,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type user: L{bytes}
         @param user: A username.
         """
+        if self.mbox is not None:
+            self.failResponse(b"Command not valid in this state")
+            return
         self._userIs = user
         self.successResponse(b"USER accepted, send PASS")
 
@@ -848,6 +857,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type words: L{tuple} of L{bytes}
         @param words: Other parts of the password split by spaces.
         """
+        if self.mbox is not None:
+            self.failResponse(b"Command not valid in this state")
+            return
         if self._userIs is None:
             self.failResponse(b"USER required before PASS")
             return

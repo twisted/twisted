@@ -741,6 +741,35 @@ class AnotherPOP3Tests(unittest.TestCase):
         """
         return self.run_PASS(b"testuser", b"fooz barz\tcrazy@! \t ")
 
+    def test_USER_after_auth(self):
+        """
+        Test that USER is rejected after authentication.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"fooz",
+            after_auth_input=[b"USER testuser", b"STAT"],
+            after_auth_output=[
+                b"-ERR Command not valid in this state",
+                b"+OK 1 44",
+            ],
+        )
+
+    def test_PASS_after_auth(self):
+        """
+        Test that PASS is rejected after authentication.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"fooz",
+            after_auth_input=[b"USER testuser", b"PASS fooz", b"STAT"],
+            after_auth_output=[
+                b"-ERR Command not valid in this state",
+                b"-ERR Command not valid in this state",
+                b"+OK 1 44",
+            ],
+        )
+
     def test_pass_wrong_user(self):
         """
         Test PASS with a wrong user.
