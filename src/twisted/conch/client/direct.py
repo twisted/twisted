@@ -108,7 +108,7 @@ class SSHClientTransport(transport.SSHClientTransport):
         if alwaysDisplay:  # XXX what should happen here?
             print(message)
 
-    def verifyHostKey(self, pubKey: bytes, fingerprint: str) -> Deferred[bool]:
+    def verifyHostKey(self, pubKey: bytes, fingerprint: bytes) -> Deferred[bool]:
         transport = self.transport
         assert transport is not None
         peer = transport.getPeer()
@@ -116,7 +116,7 @@ class SSHClientTransport(transport.SSHClientTransport):
             peer, (IPv4Address, IPv6Address)
         ), "Address must have a host to verify against."
         return self.factory.verifyHostKey(
-            self, peer.host.encode("utf-8"), pubKey, fingerprint
+            self, peer.host.encode("utf-8"), pubKey, fingerprint.decode("ascii")
         )
 
     def setService(self, service):

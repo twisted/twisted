@@ -1362,18 +1362,17 @@ class SSHTransportBase(protocol.Protocol):
                 raise UnsupportedAlgorithm("unused-key")
 
             return ec.generate_private_key(curve)
-        elif kexAlg in (
+
+        if kexAlg in (
             _kex.KexType.CURVE25519_SHA256,
             _kex.KexType.CURVE25519_SHA256_LIBSSH,
             _kex.KexType.MLKEM768X25519_SHA256,
         ):
             return x25519.X25519PrivateKey.generate()
-        else:
-            raise UnsupportedAlgorithm(
-                "Cannot generate elliptic curve private key for {!r}".format(
-                    self.kexAlg
-                )
-            )
+
+        raise UnsupportedAlgorithm(
+            "Cannot generate elliptic curve private key for {!r}".format(self.kexAlg)
+        )
 
     def _encodeECPublicKey(self, ecPub):
         """
@@ -2048,7 +2047,7 @@ class SSHClientTransport(SSHTransportBase):
         self._cInit = c_pk2 + c_pk1
         self.sendPacket(MSG_KEX_DH_GEX_REQUEST_OLD, NS(self._cInit))
 
-    def _ssh_KEX_HYBRID_REPLY(self, packet: bytes) -> defer.Deferred:
+    def _ssh_KEX_HYBRID_REPLY(self, packet: bytes) -> defer.Deferred[bool]:
         """
         Called to handle a reply from the server _ssh_KEX_HYBRID_INIT
 
@@ -2104,8 +2103,10 @@ class SSHClientTransport(SSHTransportBase):
         )
 
     def _continueAfterHostKeyVerification(
-        self, packet: bytes, callback: callable
-    ) -> defer.Deferred:
+        self,
+        packet: bytes,
+        callback: Callable[[bytes, bytes, bytes], tuple[bytes, bytes]],
+    ) -> defer.Deferred[bool]:
         """
         Shared code for deserializing and calling the host key verification after receiving it from the server.
 
@@ -2372,7 +2373,7 @@ class SSHClientTransport(SSHTransportBase):
 
     # Client methods
 
-    def verifyHostKey(self, hostKey, fingerprint):
+    def verifyHostKey(self, hostKey: bytes, fingerprint: bytes) -> defer.Deferred[bool]:
         """
         Returns a Deferred that gets a callback if it is a valid key, or
         an errback if not.

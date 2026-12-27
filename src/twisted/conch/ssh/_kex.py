@@ -272,10 +272,10 @@ def getKex(kexAlgorithm: bytes) -> _IKexAlgorithm:
 
     @raises ConchError: if the key exchange algorithm is not found.
     """
-    kexAlgorithm = kexAlgorithm.decode("ascii")
-    if kexAlgorithm not in _kexAlgorithms:
+    name = kexAlgorithm.decode("ascii")
+    if name not in _kexAlgorithms:
         raise error.ConchError(f"Unsupported key exchange algorithm: {kexAlgorithm!r}")
-    return _kexAlgorithms[kexAlgorithm]
+    return _kexAlgorithms[name]
 
 
 def isEllipticCurve(kexAlgorithm: bytes) -> bool:
