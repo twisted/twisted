@@ -1440,6 +1440,23 @@ class DatagramProtocolTests(unittest.SynchronousTestCase):
         self.failureResultOf(d, dns.DNSQueryTimeoutError)
         self.assertEqual(len(self.proto.liveMessages), 0)
 
+    def test_scopedIPv6Query(self) -> None:
+        """
+        A response from an IPv6 link-local nameserver matches a query sent to
+        its address with a zone identifier, even though the UDP transport
+        strips the scope ID from received source addresses.
+        """
+        d = self.proto.query(("fe80::1%eth0", 21345), [dns.Query(b"foo")])
+        self.assertEqual(len(self.proto.liveMessages), 1)
+        m = dns.Message()
+        m.id = next(iter(self.proto.liveMessages.keys()))
+        m.answers = [dns.RRHeader(payload=dns.Record_A(address="1.2.3.4"))]
+        self.proto.datagramReceived(m.toStr(), ("fe80::1", 21345))
+        result = self.successResultOf(d)
+        payload: object = result.answers[0].payload
+        assert isinstance(payload, Record_A)
+        self.assertEqual(payload.dottedQuad(), "1.2.3.4")
+
     def test_writeError(self) -> None:
         """
         Exceptions raised by the transport's write method should be turned into
