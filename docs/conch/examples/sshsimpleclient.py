@@ -15,25 +15,24 @@ from twisted.python import log
 Example of using a simple SSH client.
 
 It will try to authenticate with a SSH key or ask for a password.
-
-Re-using a private key is dangerous, generate one.
-For this example you can use:
-
-$ ckeygen -t rsa -f ssh-keys/client_rsa
 """
 
-# Replace this with your username.
-# Default username and password will match the sshsimpleserver.py
-USER = b"user"
-HOST = "localhost"
-PORT = 5022
-SERVER_FINGERPRINT = b"55:55:66:24:6b:03:0e:f1:ec:f8:66:c3:51:df:27:4b"
+if len(sys.argv) < 3:
+    print("Usage: sshsimpleclient.py user@host[:port] MD5_FINGERPRINT [PRIVATE_KEY]")
+    sys.exit(1)
 
-# Path to RSA SSH keys accepted by the server.
-CLIENT_RSA_PUBLIC = "ssh-keys/client_rsa.pub"
-# Set CLIENT_RSA_PUBLIC to empty to not use SSH key auth.
-# CLIENT_RSA_PUBLIC = ''
-CLIENT_RSA_PRIVATE = "ssh-keys/client_rsa"
+USER, rest = sys.argv[1].split("@")
+try:
+    HOST, PORT = rest.split(":")
+except ValueError:
+    HOST = rest
+    PORT = 22
+PORT = int(PORT)
+SERVER_FINGERPRINT = sys.argv[2].encode("ascii")
+
+CLIENT_RSA_PRIVATE = ""
+if len(sys.argv) >= 4:
+    CLIENT_RSA_PRIVATE = sys.argv[3]
 
 
 class SimpleTransport(transport.SSHClientTransport):
@@ -46,7 +45,7 @@ class SimpleTransport(transport.SSHClientTransport):
             return defer.fail(Exception("Bad server key"))
 
     def connectionSecure(self):
-        self.requestService(SimpleUserAuth(USER, SimpleConnection()))
+        self.requestService(SimpleUserAuth(USER.encode("ascii"), SimpleConnection()))
 
 
 class SimpleUserAuth(userauth.SSHUserAuthClient):
@@ -67,13 +66,13 @@ class SimpleUserAuth(userauth.SSHUserAuthClient):
 
     def getPublicKey(self):
         if (
-            not CLIENT_RSA_PUBLIC
-            or not os.path.exists(CLIENT_RSA_PUBLIC)
+            not CLIENT_RSA_PRIVATE
+            or not os.path.exists(CLIENT_RSA_PRIVATE)
             or self.lastPublicKey
         ):
             # the file doesn't exist, or we've tried a public key
             return
-        return keys.Key.fromFile(filename=CLIENT_RSA_PUBLIC)
+        return keys.Key.fromFile(CLIENT_RSA_PRIVATE).public()
 
     def getPrivateKey(self):
         """
