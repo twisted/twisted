@@ -1902,14 +1902,6 @@ class SSHClientTransport(SSHTransportBase):
     """
 
     isClient = True
-
-    # FIXME https://github.com/twisted/twisted/issues/12624
-    # The client does not yet implement PQ/T Hybrid key exchange, so filter
-    # those algorithms out to prevent negotiating an unsupported method.
-    supportedKeyExchanges = [
-        kex for kex in _kex.getSupportedKeyExchanges() if not _kex.isPQHybrid(kex)
-    ]
-
     # Recommended minimal and maximal values from RFC 4419, 3.
     _dhMinimalGroupSize = 1024
     _dhMaximalGroupSize = 8192
@@ -2027,6 +2019,89 @@ class SSHClientTransport(SSHTransportBase):
             return exchangeHash, sharedSecret
 
         return self._continueAfterHostKeyVerification(packet, _continue_KEX_ECDH_REPLY)
+
+    def _ssh_KEXINIT_PQHYBRID_REPLY(self):
+        """
+        Send the response to KEXINIT asking for a PQ hybrid key exchange.
+
+        For now we only support mlkem768x25519.
+
+        Response payload::
+            string C_INIT (C_PK2 concatenated with C_PK1)
+
+        C_PK1 represents a traditional (i.e., ECDH) key exchange public key.
+        C_PK2 represents the 'pk' output of the corresponding post-quantum KEM's
+        'KeyGen' at the client.
+
+        See https://www.ietf.org/archive/id/draft-ietf-sshm-mlkem-hybrid-kex-10.html
+        """
+        self.ecPriv = self._generateECPrivateKey()
+        self.ecPub = self.ecPriv.public_key()
+        c_pk1 = self._encodeECPublicKey(self.ecPub)
+
+        self._kemPriv = mlkem.MLKEM768PrivateKey.generate()
+        c_pk2 = self._kemPriv.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+
+        # This is the order from the RFC.
+        self._cInit = c_pk2 + c_pk1
+        self.sendPacket(MSG_KEX_DH_GEX_REQUEST_OLD, NS(self._cInit))
+
+    def _ssh_KEX_HYBRID_REPLY(self, packet: bytes) -> defer.Deferred:
+        """
+        Called to handle a reply from the server _ssh_KEX_HYBRID_INIT
+
+        byte     SSH_MSG_KEX_HYBRID_REPLY
+        string   K_S, server's public host key
+        string   S_REPLY
+        string   the signature on the exchange hash
+
+        S_REPLY is contatenated as CIPHERTEXT || SERVER_PUBLIC_BLOB
+
+        We verify the host key and continue if it passes verificiation.
+        Otherwise raise an exception and return.
+
+        @param packet: The message data.
+
+        @return: A deferred firing when key exchange is complete.
+        """
+
+        def _continue_KEX_HYBRID_REPLY(sHostKey, sReply, signature):
+            kex = _kex.getPQHybridKex(self.kexAlg)
+            hashProcessor = kex.hashProcessor
+
+            ciperText = sReply[: kex.s_pk2_length]
+            serverPublicBlob = sReply[kex.s_pk2_length :]
+
+            # K = HASH(K_PQ || K_CL)
+            # K is the shared secret.
+            primitiveSharedSecret = self._kemPriv.decapsulate(ciperText)
+            # This raises ValueError if this is not 32 bytes.
+            peerECKey = x25519.X25519PublicKey.from_public_bytes(serverPublicBlob)
+            traditionalExchange = self.ecPriv.exchange(peerECKey)
+            sharedSecret = NS(
+                hashProcessor(primitiveSharedSecret + traditionalExchange).digest()
+            )
+
+            h = _kex.getHashProcessor(self.kexAlg)()
+
+            h.update(NS(self.ourVersionString))
+            h.update(NS(self.otherVersionString))
+            h.update(NS(self.ourKexInitPayload))
+            h.update(NS(self.otherKexInitPayload))
+            h.update(NS(sHostKey))
+
+            h.update(NS(self._cInit))
+            h.update(NS(sReply))
+            h.update(sharedSecret)
+
+            exchangeHash = h.digest()
+            return exchangeHash, sharedSecret
+
+        return self._continueAfterHostKeyVerification(
+            packet, _continue_KEX_HYBRID_REPLY
+        )
 
     def _continueAfterHostKeyVerification(
         self, packet: bytes, callback: callable
