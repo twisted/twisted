@@ -8,6 +8,7 @@ SSH key exchange handling.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from hashlib import sha1, sha256, sha384, sha512
 from typing import TYPE_CHECKING, Protocol
 
@@ -26,6 +27,23 @@ except ImportError:
     cryptographyHasMLKEM = False
 else:
     cryptographyHasMLKEM = True
+
+
+class KexType(StrEnum):
+    """
+    Key exchange type names.
+    """
+
+    DIFFIE_HELLMAN_GROUP_EXCHANGE_SHA256 = "diffie-hellman-group-exchange-sha256"
+    DIFFIE_HELLMAN_GROUP_EXCHANGE_SHA1 = "diffie-hellman-group-exchange-sha1"
+    DIFFIE_HELLMAN_GROUP14_SHA1 = "diffie-hellman-group14-sha1"
+    ECDH_SHA2_NISTP256 = "ecdh-sha2-nistp256"
+    ECDH_SHA2_NISTP384 = "ecdh-sha2-nistp384"
+    ECDH_SHA2_NISTP521 = "ecdh-sha2-nistp521"
+    ECDH_SHA2_NISTP_PREFIX = "ecdh-sha2-nistp"
+    CURVE25519_SHA256 = "curve25519-sha256"
+    CURVE25519_SHA256_LIBSSH = "curve25519-sha256@libssh.org"
+    MLKEM768X25519_SHA256 = "mlkem768x25519-sha256"
 
 
 class _HashFactory(Protocol):
@@ -86,7 +104,10 @@ class _IPQHybridKexAlgorithm(_IKexAlgorithm):
         "An L{int} giving the classical component public key length in bytes."
     )
     c_pk2_length = Attribute(
-        "An L{int} giving the PQ component public key length in bytes."
+        "An L{int} giving the PQ component public key length in bytes as sent by the client."
+    )
+    s_pk2_length = Attribute(
+        "An L{int} giving the PQ component public key length in bytes as sent by the server."
     )
 
 
@@ -108,8 +129,12 @@ class _MLKEM768X25519SHA256:
 
     preference = 1
     hashProcessor = sha256
+    # This is the same for both client and server, since this is X25519 public key length.
     c_pk1_length = 32
+    # The size of the ML-KEM-768 encapsulation / public key sent by the client.
     c_pk2_length = 1184
+    # The size of the ML-KEM-768 ciphertext sent back by the server.
+    s_pk2_length = 1088
 
 
 @implementer(_IEllipticCurveExchangeKexAlgorithm)
@@ -221,16 +246,16 @@ class _DHGroup14SHA1:
 
 
 # Which ECDH hash function to use is dependent on the size.
-_kexAlgorithms: dict[bytes, _IKexAlgorithm] = {
-    b"mlkem768x25519-sha256": _MLKEM768X25519SHA256(),
-    b"curve25519-sha256": _Curve25519SHA256(),
-    b"curve25519-sha256@libssh.org": _Curve25519SHA256LibSSH(),
-    b"diffie-hellman-group-exchange-sha256": _DHGroupExchangeSHA256(),
-    b"diffie-hellman-group-exchange-sha1": _DHGroupExchangeSHA1(),
-    b"diffie-hellman-group14-sha1": _DHGroup14SHA1(),
-    b"ecdh-sha2-nistp256": _ECDH256(),
-    b"ecdh-sha2-nistp384": _ECDH384(),
-    b"ecdh-sha2-nistp521": _ECDH512(),
+_kexAlgorithms: dict[str, _IKexAlgorithm] = {
+    KexType.MLKEM768X25519_SHA256: _MLKEM768X25519SHA256(),
+    KexType.CURVE25519_SHA256: _Curve25519SHA256(),
+    KexType.CURVE25519_SHA256_LIBSSH: _Curve25519SHA256LibSSH(),
+    KexType.DIFFIE_HELLMAN_GROUP_EXCHANGE_SHA256: _DHGroupExchangeSHA256(),
+    KexType.DIFFIE_HELLMAN_GROUP_EXCHANGE_SHA1: _DHGroupExchangeSHA1(),
+    KexType.DIFFIE_HELLMAN_GROUP14_SHA1: _DHGroup14SHA1(),
+    KexType.ECDH_SHA2_NISTP256: _ECDH256(),
+    KexType.ECDH_SHA2_NISTP384: _ECDH384(),
+    KexType.ECDH_SHA2_NISTP521: _ECDH512(),
 }
 
 
@@ -247,6 +272,7 @@ def getKex(kexAlgorithm: bytes) -> _IKexAlgorithm:
 
     @raises ConchError: if the key exchange algorithm is not found.
     """
+    kexAlgorithm = kexAlgorithm.decode("ascii")
     if kexAlgorithm not in _kexAlgorithms:
         raise error.ConchError(f"Unsupported key exchange algorithm: {kexAlgorithm!r}")
     return _kexAlgorithms[kexAlgorithm]
@@ -355,23 +381,35 @@ def getSupportedKeyExchanges() -> list[bytes]:
     from twisted.conch.ssh.keys import _curveTable
 
     backend = default_backend()
-    kexAlgorithms = _kexAlgorithms.copy()
-    for keyAlgorithm in list(kexAlgorithms):
-        if keyAlgorithm.startswith(b"ecdh"):
-            keyAlgorithmDsa = keyAlgorithm.replace(b"ecdh", b"ecdsa")
+    kexAlgorithms = []
+    for keyAlgorithm in list(_kexAlgorithms):
+        if keyAlgorithm in (
+            KexType.ECDH_SHA2_NISTP256,
+            KexType.ECDH_SHA2_NISTP384,
+            KexType.ECDH_SHA2_NISTP521,
+        ):
+            keyAlgorithmDsa = keyAlgorithm.replace("ecdh", "ecdsa").encode("ascii")
             supported = backend.elliptic_curve_exchange_algorithm_supported(
                 ec.ECDH(), _curveTable[keyAlgorithmDsa]
             )
-        elif keyAlgorithm.startswith(b"curve25519-sha256"):
+        elif keyAlgorithm in (
+            KexType.CURVE25519_SHA256,
+            KexType.CURVE25519_SHA256_LIBSSH,
+        ):
             supported = backend.x25519_supported()
-        elif keyAlgorithm == b"mlkem768x25519-sha256":
+        elif keyAlgorithm == KexType.MLKEM768X25519_SHA256:
             # If we support mklem we most probably also support x25519
             # so just keep it simple.
             supported = cryptographyHasMLKEM
         else:
             supported = True
         if not supported:
-            kexAlgorithms.pop(keyAlgorithm)
-    return sorted(
-        kexAlgorithms, key=lambda kexAlgorithm: kexAlgorithms[kexAlgorithm].preference
-    )
+            continue
+        kexAlgorithms.append(keyAlgorithm)
+    return [
+        k.encode("ascii")
+        for k in sorted(
+            kexAlgorithms,
+            key=lambda kexAlgorithm: _kexAlgorithms[kexAlgorithm].preference,
+        )
+    ]
