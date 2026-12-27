@@ -3370,9 +3370,7 @@ class DNSMixin:
         deferred.errback(failure.Failure(DNSQueryTimeoutError(id)))
 
 
-def _sameAddress(
-    expected: tuple[str, int] | None, actual: tuple[str, int]
-) -> bool:
+def _sameAddress(expected: tuple[str, int], actual: tuple[str, int]) -> bool:
     """
     Check whether an expected C{(host, port)} pair matches a received one.
 
@@ -3381,8 +3379,6 @@ def _sameAddress(
     the scope ID from received addresses.  Ignore that suffix when comparing
     hosts while still requiring the port to match.
     """
-    if expected is None:
-        return False
     return (
         expected[0].split("%", 1)[0] == actual[0].split("%", 1)[0]
         and expected[1] == actual[1]
@@ -3454,7 +3450,9 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
             ),
             validate=lambda receivedMessage: (
                 bool(self._addressValidation.pop(receivedMessage.id))
-                if _sameAddress(self._addressValidation.get(receivedMessage.id), addr)
+                if _sameAddress(
+                    self._addressValidation.get(receivedMessage.id, ("", -1)), addr
+                )
                 else False
             ),
         )
