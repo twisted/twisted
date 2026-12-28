@@ -67,6 +67,12 @@ class BenchmarkSSHServerFactory(SSHFactory):
     publicKeys = {b"ssh-rsa": Key.fromString(data=PUBLIC_KEY)}
     privateKeys = {b"ssh-rsa": Key.fromString(data=PRIVATE_KEY)}
 
+    # To have stable results, the test uses fixed algorithms.
+    supportedCiphers = [b"aes128-ctr"]
+    supportedKeyExchanges = [b"curve25519-sha256"]
+    supportedCompressions = [b"none"]
+    supportedMACs = [b"hmac-sha2-256"]
+
     def __init__(self):
         # Called by the client once disconnected.
         self.clientDisconnected = Deferred()
