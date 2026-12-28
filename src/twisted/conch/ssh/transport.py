@@ -1363,14 +1363,16 @@ class SSHTransportBase(protocol.Protocol):
 
             return ec.generate_private_key(curve)
 
-        if kexAlg in (
+        if kexAlg in (  # pragma: no branch
             _kex.KexType.CURVE25519_SHA256,
             _kex.KexType.CURVE25519_SHA256_LIBSSH,
             _kex.KexType.MLKEM768X25519_SHA256,
         ):
             return x25519.X25519PrivateKey.generate()
 
-        raise UnsupportedAlgorithm(
+        # This code is never reache since we fail earlier for unsupported algorithms
+        # as there will be no match between the server and the client.
+        raise UnsupportedAlgorithm(  # pragma: no cover
             "Cannot generate elliptic curve private key for {!r}".format(self.kexAlg)
         )
 
@@ -1405,7 +1407,7 @@ class SSHTransportBase(protocol.Protocol):
 
         # This is never reached since for unknown algoritms we fail sooner
         # since there will be no match between the server and the client.
-        raise UnsupportedAlgorithm(  # pragma: no branch
+        raise UnsupportedAlgorithm(  # pragma: no cover
             f"Cannot encode elliptic curve public key for {self.kexAlg!r}"
         )
 
@@ -1427,7 +1429,8 @@ class SSHTransportBase(protocol.Protocol):
         if kexAlg.startswith(_kex.KexType.ECDH_SHA2_NISTP_PREFIX):
             try:
                 curve = keys._curveTable[b"ecdsa" + self.kexAlg[4:]]
-            except KeyError:
+            except KeyError:  # pragma: no cover
+                # This is not reached since we fail earlier since there will be no match between the server and the client.
                 raise UnsupportedAlgorithm("unused-key")
 
             theirECPub = ec.EllipticCurvePublicKey.from_encoded_point(
