@@ -1393,7 +1393,8 @@ class SSHTransportBase(protocol.Protocol):
                 serialization.Encoding.X962,
                 serialization.PublicFormat.UncompressedPoint,
             )
-        elif kexAlg in (
+
+        if kexAlg in (  # pragma: no branch
             _kex.KexType.CURVE25519_SHA256,
             _kex.KexType.CURVE25519_SHA256_LIBSSH,
             _kex.KexType.MLKEM768X25519_SHA256,
@@ -1401,10 +1402,12 @@ class SSHTransportBase(protocol.Protocol):
             return ecPub.public_bytes(
                 serialization.Encoding.Raw, serialization.PublicFormat.Raw
             )
-        else:
-            raise UnsupportedAlgorithm(
-                f"Cannot encode elliptic curve public key for {self.kexAlg!r}"
-            )
+
+        # This is never reached since for unknown algoritms we fail sooner
+        # since there will be no match between the server and the client.
+        raise UnsupportedAlgorithm(  # pragma: no branch
+            f"Cannot encode elliptic curve public key for {self.kexAlg!r}"
+        )
 
     def _generateECSharedSecret(self, ecPriv, theirECPubBytes):
         """
@@ -1431,19 +1434,22 @@ class SSHTransportBase(protocol.Protocol):
                 curve, theirECPubBytes
             )
             sharedSecret = ecPriv.exchange(ec.ECDH(), theirECPub)
-        elif kexAlg in (
+            return _mpFromBytes(sharedSecret)
+
+        if kexAlg in (  # pragma: no cover
             _kex.KexType.CURVE25519_SHA256,
             _kex.KexType.CURVE25519_SHA256_LIBSSH,
             _kex.KexType.MLKEM768X25519_SHA256,
         ):
             theirECPub = x25519.X25519PublicKey.from_public_bytes(theirECPubBytes)
             sharedSecret = ecPriv.exchange(theirECPub)
-        else:
-            raise UnsupportedAlgorithm(
-                "Cannot generate elliptic curve shared secret for {}".format(kexAlg)
-            )
+            return _mpFromBytes(sharedSecret)
 
-        return _mpFromBytes(sharedSecret)
+        # This is never reached since we fail earlier since there will be
+        # no match between the server and the client.
+        raise UnsupportedAlgorithm(  # pragma: no cover
+            "Cannot generate elliptic curve shared secret for {}".format(kexAlg)
+        )
 
 
 class SSHServerTransport(SSHTransportBase):

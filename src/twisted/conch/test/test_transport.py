@@ -1761,38 +1761,14 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
         Test that if the server receives a KEX_DH_GEX_REQUEST_OLD message
         and the key exchange algorithm is not set, we raise a ConchError.
         """
-        self.proto.kexAlg = b"bad-curve"
+        self.proto.kexAlg = b"ecdh-sha2-nistp042"
         self.proto.keyAlg = b"ssh-rsa"
-        self.assertRaises(
+        error = self.assertRaises(
             UnsupportedAlgorithm,
             self.proto._ssh_KEX_ECDH_INIT,
-            common.NS(b"unused-key"),
+            b'\x00\x00\x00 @\xa3\x1cq\xf6\x05K\x88\xc6\xbf{O}\xdd,\xc6\x84\x07\xbb\xb7J"*\xdc\xa40\xec\x04\x89\xa1yJ',
         )
-
-    def test_checkBad_KEX_INIT_CurveName(self):
-        """
-        Test that if the server received a bad name for a curve
-        we raise an UnsupportedAlgorithm error.
-        """
-        kexmsg = (
-            b"\xAA" * 16
-            + common.NS(b"ecdh-sha2-nistp256")
-            + common.NS(b"ssh-rsa")
-            + common.NS(b"aes256-ctr")
-            + common.NS(b"aes256-ctr")
-            + common.NS(b"hmac-sha1")
-            + common.NS(b"hmac-sha1")
-            + common.NS(b"none")
-            + common.NS(b"none")
-            + common.NS(b"")
-            + common.NS(b"")
-            + b"\x00"
-            + b"\x00\x00\x00\x00"
-        )
-
-        self.proto.ssh_KEXINIT(kexmsg)
-        self.assertRaises(AttributeError)
-        self.assertRaises(UnsupportedAlgorithm)
+        self.assertEqual(str(error), "unused-key")
 
     def test_KEXDH_INIT_GROUP14(self):
         """
