@@ -343,8 +343,9 @@ class WorkerPoolTests(TestCase):
         defectiveWorker = started.workers[0]
         exited = Deferred.fromCoroutine(defectiveWorker.exit())
         self.assertNoResult(exited)
-        defectiveWorker.connectionLost(Failure(RuntimeError("connection lost")))
-        defectiveWorker.processEnded(Failure(RuntimeError("process ended")))
+        defectiveWorker.connectionLost(Failure(ProcessDone(0)))
+        defectiveWorker.processEnded(Failure(ProcessDone(0)))
+        self.assertIs(self.successResultOf(exited), None)
         joining = Deferred.fromCoroutine(started.join())
         self.assertNoResult(joining)
         for w in reactor._workers:
