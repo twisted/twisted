@@ -3430,10 +3430,13 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
         def doValidation(receivedMessage: Message) -> bool:
             requiredHostStr, requiredPort = self._addressValidation[receivedMessage.id]
             actualHostStr, actualPort = addr
-            return (ip_address(requiredHostStr).packed, requiredPort) == (
+            validated = (ip_address(requiredHostStr).packed, requiredPort) == (
                 ip_address(actualHostStr).packed,
                 actualPort,
             )
+            if validated:
+                del self._addressValidation[receivedMessage.id]
+            return validated
 
         self._handleResponse(
             data,
