@@ -1,0 +1,1 @@
+twisted.names.dns.DNSDatagramProtocol will no longer discard responses whose IPv6 source addresses are formatted differently than those specified in the request, which (among other things) means that link-local DNS resolvers whose name includes a scope ID can be used again.
