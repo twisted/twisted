@@ -3428,8 +3428,6 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
         """
 
         def doValidation(receivedMessage: Message) -> bool:
-            if receivedMessage.id not in self._addressValidation:
-                return False
             requiredHostStr, requiredPort = self._addressValidation[receivedMessage.id]
             actualHostStr, actualPort = addr
             return (ip_address(requiredHostStr).packed, requiredPort) == (
