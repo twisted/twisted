@@ -1430,6 +1430,22 @@ class DatagramProtocolTests(unittest.SynchronousTestCase):
         assert isinstance(payload, Record_A)
         self.assertEqual(payload.dottedQuad(), "1.2.3.4")
 
+    def test_validIPV6Responses(self) -> None:
+        """
+        IPv6 addresses with formatting differences or varied scope IDs will
+        still match correctly and validate a response.
+        """
+        d = self.proto.query(("fe80::1", 21345), [dns.Query(b"foo")])
+        self.assertEqual(len(self.proto.liveMessages.keys()), 1)
+        m = dns.Message()
+        m.id = next(iter(self.proto.liveMessages.keys()))
+        m.answers = [dns.RRHeader(payload=dns.Record_A(address="1.2.3.4"))]
+        self.proto.datagramReceived(m.toStr(), ("fe80:0::1%7", 21345))
+        result = self.successResultOf(d)
+        payload: object = result.answers[0].payload
+        assert isinstance(payload, Record_A)
+        self.assertEqual(payload.dottedQuad(), "1.2.3.4")
+
     def test_queryTimeout(self) -> None:
         """
         Test that query timeouts after some seconds.

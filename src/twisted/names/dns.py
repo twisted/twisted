@@ -18,6 +18,7 @@ import struct
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from io import BytesIO
+from ipaddress import ip_address
 from itertools import chain
 from os import urandom
 from typing import IO, ClassVar, SupportsInt, TypeAlias, overload
@@ -3425,6 +3426,17 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
         Read a datagram, extract the message in it and trigger the associated
         Deferred.
         """
+
+        def doValidation(receivedMessage: Message) -> bool:
+            if receivedMessage.id not in self._addressValidation:
+                return False
+            requiredHostStr, requiredPort = self._addressValidation[receivedMessage.id]
+            actualHostStr, actualPort = addr
+            return (ip_address(requiredHostStr).packed, requiredPort) == (
+                ip_address(actualHostStr).packed,
+                actualPort,
+            )
+
         self._handleResponse(
             data,
             addr,
@@ -3433,11 +3445,7 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
                 if receivedMessage.id not in self.resends
                 else None
             ),
-            validate=lambda receivedMessage: (
-                bool(self._addressValidation.pop(receivedMessage.id))
-                if self._addressValidation.get(receivedMessage.id) == addr
-                else False
-            ),
+            validate=doValidation,
         )
 
     def removeResend(self, id: int) -> None:
