@@ -1430,17 +1430,22 @@ class DatagramProtocolTests(unittest.SynchronousTestCase):
         assert isinstance(payload, Record_A)
         self.assertEqual(payload.dottedQuad(), "1.2.3.4")
 
-    def test_validIPV6Responses(self) -> None:
+    def test_IPv6FormatDifferences(self) -> None:
         """
-        IPv6 addresses with formatting differences or varied scope IDs will
-        still match correctly and validate a response.
+        When querying an IPv6 address, users have several degrees of freedom
+        for how to express the destination IPv6 address; it may also include a
+        scope ID.  When response datagrams are delivered, their representation
+        is normalized according to different (potentially platform-dependent)
+        rules.  Responses should be processed according to their *actual*
+        source address, not quirks of string formatting or differing included
+        scope IDs.
         """
-        d = self.proto.query(("fe80::1", 21345), [dns.Query(b"foo")])
+        d = self.proto.query(("fe80:0::1%7", 21345), [dns.Query(b"foo")])
         self.assertEqual(len(self.proto.liveMessages.keys()), 1)
         m = dns.Message()
         m.id = next(iter(self.proto.liveMessages.keys()))
         m.answers = [dns.RRHeader(payload=dns.Record_A(address="1.2.3.4"))]
-        self.proto.datagramReceived(m.toStr(), ("fe80:0::1%7", 21345))
+        self.proto.datagramReceived(m.toStr(), ("fe80::1", 21345))
         result = self.successResultOf(d)
         payload: object = result.answers[0].payload
         assert isinstance(payload, Record_A)

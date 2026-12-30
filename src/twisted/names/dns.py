@@ -3423,13 +3423,32 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
 
     def datagramReceived(self, data: bytes, addr: tuple[str, int]) -> None:
         """
-        Read a datagram, extract the message in it and trigger the associated
-        Deferred.
+        A datagram has been received.  Validate that it matches a
+        previously-issued query by ID and source address, and if it does,
+        complete the associated Deferred with the result that the datagram
+        contains.
         """
 
-        def doValidation(receivedMessage: Message) -> bool:
+        # Implementation note: DNSDatagramProtocol shares its implementation
+        # with DNSProtocol.  DNSProtocol._handleResponse is *also* used to
+        # process TCP-based queries and responses, which do not need to
+        # validate their source addresses, because the TCP stack did that for
+        # them, so we have a hook to do validation of the incoming message
+        # *after* it is parsed but *before* it is processed, so we know what ID
+        # to look up the source for.
+
+        def validateSourceAddress(receivedMessage: Message) -> bool:
             requiredHostStr, requiredPort = self._addressValidation[receivedMessage.id]
             actualHostStr, actualPort = addr
+            # The `requiredHostStr` string is an IP address specified by user
+            # input, which means its formatting can vary from what the OS /
+            # Python delivers to us as the source address in the input `addr`;
+            # technically with any address, but especially with IPv6, where the
+            # user input might have various abbreviations, scope IDs, etc.
+            # Therefore we *parse* the addresses with the stdlib ip_address to
+            # normalize them, and comparse the `.packed` representation, which
+            # are the exact bytes of the address and not a human-readable
+            # implementation.
             validated = (ip_address(requiredHostStr).packed, requiredPort) == (
                 ip_address(actualHostStr).packed,
                 actualPort,
@@ -3446,7 +3465,7 @@ class DNSDatagramProtocol(DNSMixin, protocol.DatagramProtocol):
                 if receivedMessage.id not in self.resends
                 else None
             ),
-            validate=doValidation,
+            validate=validateSourceAddress,
         )
 
     def removeResend(self, id: int) -> None:
