@@ -1419,7 +1419,9 @@ class Key:
                 blob += common.NS(self.application)
             return blob
 
-        raise BadKeyError(f"unknown key type: {type}")
+        # We can't reach this point since unknown type will alrady
+        # fail as part of previous self.type() or self.data() checks.
+        raise BadKeyError(f"unknown key type: {type}")  # pragma: no cover
 
     def privateBlob(self):
         """
@@ -1516,7 +1518,9 @@ class Key:
                 + common.NS(data["k"] + data["a"])
             )
 
-        raise BadKeyError(f"unknown key type: {type}")
+        # We can't reach this point since self.type() or self.data() checks
+        # will already fail for unknown key.
+        raise BadKeyError(f"unknown key type: {type}")  # pragma: no cover
 
     @_mutuallyExclusiveArguments(
         [

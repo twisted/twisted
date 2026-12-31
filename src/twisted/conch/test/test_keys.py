@@ -1226,7 +1226,8 @@ xEm4DxjEoaIp8dW/JOzXQ2EF+WaSOgdYsw3Ac+rnnjnNptCdOEDGP6QBkt+oXj4P
         """
         badKey = keys.Key(None)
 
-        self.assertRaises(RuntimeError, badKey.blob)
+        error = self.assertRaises(RuntimeError, badKey.blob)
+        self.assertEqual(str(error), "unknown type of object: None")
 
     def test_privateBlobRSA(self):
         """
@@ -1312,7 +1313,8 @@ xEm4DxjEoaIp8dW/JOzXQ2EF+WaSOgdYsw3Ac+rnnjnNptCdOEDGP6QBkt+oXj4P
         """
         badKey = keys.Key(None)
 
-        self.assertRaises(RuntimeError, badKey.privateBlob)
+        error = self.assertRaises(RuntimeError, badKey.privateBlob)
+        self.assertEqual(str(error), "unknown type of object: None")
 
     def test_toOpenSSHRSA(self):
         """
