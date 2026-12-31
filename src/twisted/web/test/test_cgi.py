@@ -11,6 +11,7 @@ import sys
 from io import BytesIO
 
 from twisted.internet import address, error, reactor
+from twisted.internet.defer import Deferred
 from twisted.internet.error import ConnectionLost
 from twisted.python import failure, log, util
 from twisted.trial import unittest
@@ -211,6 +212,40 @@ class CGITests(_StartServerAndTearDownMixin, unittest.TestCase):
         d.addCallback(checkResponse)
         return d
 
+    def test_underscoreHeaderFiltering(self) -> Deferred[None]:
+        """
+        HTTP headers with underscores are translated to (non-standard) env vars
+        with dashes, the same as Twisted does with WSGI.
+        """
+        cgiFilename = self.writeCGI(HEADER_OUTPUT_CGI)
+
+        portnum = self.startServer(cgiFilename)
+        urlstr = "http://localhost:%d/cgi" % (portnum,)
+        url = urlstr.encode("ascii")
+
+        agent = client.Agent(reactor)
+
+        headers = http_headers.Headers(
+            {b"X-Innocent-Header": [b"innocent"], b"X_Innocent_Header": [b"guilty"]}
+        )
+
+        def checkResponse(response: bytes) -> None:
+            headers = json.loads(response.decode("ascii"))
+            self.assertEqual(
+                headers["HTTP_X_INNOCENT_HEADER"],
+                "innocent",
+            )
+            self.assertEqual(
+                headers["HTTP_X-INNOCENT-HEADER"],
+                "guilty",
+            )
+
+        return (
+            agent.request(b"GET", url, headers=headers)
+            .addCallback(client.readBody)
+            .addCallback(checkResponse)
+        )
+
     def test_duplicateHeaderCGI(self):
         """
         If a CGI script emits two instances of the same header, both are sent
@@ -329,7 +364,7 @@ class CGITests(_StartServerAndTearDownMixin, unittest.TestCase):
         expected = expected.encode("ascii")
         self.assertEqual(res, expected)
 
-    def test_useReactorArgument(self):
+    def test_useReactorArgument(self) -> None:
         """
         L{twcgi.FilteredScript.runProcess} uses the reactor passed as an
         argument to the constructor.
@@ -352,7 +387,7 @@ class CGITests(_StartServerAndTearDownMixin, unittest.TestCase):
                 self.called = True
 
         fakeReactor = FakeReactor()
-        request = DummyRequest(["a", "b"])
+        request = DummyRequest([b"a", b"b"])
         request.client = address.IPv4Address("TCP", "127.0.0.1", 12345)
         resource = twcgi.FilteredScript("dummy-file", reactor=fakeReactor)
         _render(resource, request)
@@ -384,7 +419,7 @@ class CGIScriptTests(_StartServerAndTearDownMixin, unittest.TestCase):
         expected = expected.encode("ascii")
         self.assertEqual(res, expected)
 
-    def test_pathInfo(self):
+    def test_pathInfo(self) -> None:
         """
         L{twcgi.CGIScript.render} sets the process environment
         I{PATH_INFO} from the request path.
@@ -409,11 +444,11 @@ class CGIScriptTests(_StartServerAndTearDownMixin, unittest.TestCase):
 
         _reactor = FakeReactor()
         resource = twcgi.CGIScript(self.mktemp(), reactor=_reactor)
-        request = DummyRequest(["a", "b"])
+        request = DummyRequest([b"a", b"b"])
         request.client = address.IPv4Address("TCP", "127.0.0.1", 12345)
         _render(resource, request)
 
-        self.assertEqual(_reactor.process_env["PATH_INFO"], "/a/b")
+        self.assertEqual(_reactor.process_env["PATH_INFO"], b"/a/b")
 
 
 class CGIDirectoryTests(unittest.TestCase):

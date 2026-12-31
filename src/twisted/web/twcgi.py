@@ -18,6 +18,11 @@ from twisted.logger import Logger
 from twisted.python import filepath
 from twisted.spread import pb
 from twisted.web import http, resource, server, static
+from .wsgi import _wsgiNormalize
+
+_cgiNormalize = bytearray(256)
+for eachk, eachv in _wsgiNormalize.items():
+    _cgiNormalize[eachk] = eachv.encode()[0]
 
 
 class CGIDirectory(resource.Resource, filepath.FilePath[AnyStr]):
@@ -64,16 +69,16 @@ class CGIScript(resource.Resource):
             from twisted.internet import reactor
         self._reactor = reactor
 
-    def render(self, request):
+    def render(self, request: server.Request) -> int:
         """
         Do various things to conform to the CGI specification.
 
         I will set up the usual slew of environment variables, then spin off a
         process.
 
-        @type request: L{twisted.web.http.Request}
         @param request: An HTTP request.
         """
+        assert request.prepath is not None, "request prepath must be set by render"
         scriptName = b"/" + b"/".join(request.prepath)
         serverName = request.getRequestHostname().split(b":")[0]
         env = {
@@ -81,23 +86,24 @@ class CGIScript(resource.Resource):
             "SERVER_NAME": serverName,
             "GATEWAY_INTERFACE": "CGI/1.1",
             "SERVER_PROTOCOL": request.clientproto,
-            "SERVER_PORT": str(request.getHost().port),
+            "SERVER_PORT": str(request.getHost().port),  # type:ignore[attr-defined]
             "REQUEST_METHOD": request.method,
             "SCRIPT_NAME": scriptName,
             "SCRIPT_FILENAME": self.filename,
             "REQUEST_URI": request.uri,
         }
 
-        ip = request.getClientAddress().host
+        ip = request.getClientAddress().host  # type:ignore[attr-defined]
         if ip is not None:
             env["REMOTE_ADDR"] = ip
         pp = request.postpath
         if pp:
-            env["PATH_INFO"] = "/" + "/".join(pp)
+            env["PATH_INFO"] = b"/" + b"/".join(pp)
 
         if hasattr(request, "content"):
             # 'request.content' is either a StringIO or a TemporaryFile, and
             # the file pointer is sitting at the beginning (seek(0,0))
+            assert request.content is not None
             request.content.seek(0, 2)
             length = request.content.tell()
             request.content.seek(0, 0)
@@ -107,7 +113,7 @@ class CGIScript(resource.Resource):
             qindex = request.uri.index(b"?")
         except ValueError:
             env["QUERY_STRING"] = ""
-            qargs = []
+            qargs: list[str] = []
         else:
             qs = env["QUERY_STRING"] = request.uri[qindex + 1 :]
             if b"=" in qs:
@@ -117,7 +123,7 @@ class CGIScript(resource.Resource):
 
         # Propagate HTTP headers
         for title, header in request.getAllHeaders().items():
-            envname = title.replace(b"-", b"_").upper()
+            envname = title.translate(_cgiNormalize)
             if title not in (b"content-type", b"content-length", b"proxy"):
                 envname = b"HTTP_" + envname
             env[envname] = header
