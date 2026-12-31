@@ -716,13 +716,3 @@ class BootstrapTests(SynchronousTestCase):
             d.callback("192.0.2.101")
 
         self.assertIs(deferredResolver._resolverFactory, raisingResolverFactory)
-
-
-class StubDNSDatagramProtocol:
-    """
-    A do-nothing stand-in for L{DNSDatagramProtocol} which can be used to avoid
-    network traffic in tests where that kind of thing doesn't matter.
-    """
-
-    def query(self, *a, **kw):
-        return Deferred()
