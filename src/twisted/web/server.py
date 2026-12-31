@@ -193,7 +193,7 @@ class Request(Copyable, http.Request, components.Componentized):
         else:
             self.content = getContentFile(length)
 
-    def process(self):
+    def process(self) -> None:
         """
         Process a request.
 
@@ -204,7 +204,7 @@ class Request(Copyable, http.Request, components.Componentized):
         """
 
         # get site from channel
-        self.site = self.channel.site
+        self.site = self.channel.site  # type:ignore[union-attr]
 
         # set various default headers
         self.setHeader(b"Server", version)
