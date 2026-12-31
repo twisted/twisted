@@ -49,7 +49,13 @@ from twisted.trial._dist.functional import (
     iterateWhile,
     sequence,
 )
-from twisted.trial._dist.worker import LocalWorker, RunResult, Worker, WorkerAction
+from twisted.trial._dist.worker import (
+    LocalWorker,
+    NotRunning,
+    RunResult,
+    Worker,
+    WorkerAction,
+)
 from twisted.trial.reporter import (
     Reporter,
     TestResult,
@@ -323,6 +329,37 @@ class WorkerPoolTests(TestCase):
         assert_that(self.successResultOf(joining), none())
         assert_that(started.testLog.closed, equal_to(True))
         assert_that(started.testDirLock.locked, equal_to(False))
+
+    def test_joinFailed(self) -> None:
+        """
+        L{StartedWorkerPool.join} causes all of the workers to exit, closes the
+        log file, and unlocks the test directory, even if one of the workers
+        has already been prematurely exited.
+        """
+        self.parent.makedirs()
+
+        reactor = CountingReactor([])
+        started = self.successResultOf(self.pool.start(reactor))
+        defectiveWorker = started.workers[0]
+        exited = Deferred.fromCoroutine(defectiveWorker.exit())
+        self.assertNoResult(exited)
+        defectiveWorker.connectionLost(Failure(ProcessDone(0)))
+        defectiveWorker.processEnded(Failure(ProcessDone(0)))
+        self.assertIs(self.successResultOf(exited), None)
+        joining = Deferred.fromCoroutine(started.join())
+        self.assertNoResult(joining)
+        for w in reactor._workers:
+            if w == defectiveWorker:
+                continue
+            assert_that(w.transport._closed, contains(_WORKER_AMP_STDIN))
+            for fd in w.transport._closed:
+                w.childConnectionLost(fd)
+            for f in [w.processExited, w.processEnded]:
+                f(Failure(ProcessDone(0)))
+        assert_that(self.successResultOf(joining), none())
+        assert_that(started.testLog.closed, equal_to(True))
+        assert_that(started.testDirLock.locked, equal_to(False))
+        self.assertEqual(len(self.flushLoggedErrors(NotRunning)), 1)
 
     @given(
         booleans(),
