@@ -1,10 +1,8 @@
 # -*- test-case-name: twisted.web.test.test_cgi -*-
 # Copyright (c) Twisted Matrix Laboratories.
 # See LICENSE for details.
-
-
 """
-I hold resource classes and helper classes that deal with CGI scripts.
+Common Gateway Interface (CGI) execution support for Twisted Web.
 """
 
 # System Imports
@@ -20,9 +18,13 @@ from twisted.spread import pb
 from twisted.web import http, resource, server, static
 from .wsgi import _wsgiNormalize
 
-_cgiNormalize = bytearray(256)
-for eachk, eachv in _wsgiNormalize.items():
-    _cgiNormalize[eachk] = eachv.encode()[0]
+_cgiNormalize = bytes(_wsgiNormalize.get(i, chr(i)).encode()[0] for i in range(256))
+"""
+Translate the argument to L{str.translate} used to normalize header names into
+an argument for L{bytes.translate}, since WSGI case-normalizes in terms of
+strings and CGI case-normalizes in terms of bytes.  (Header names are required
+to be iso-8859-1 encodeable, so there is no need for proper unicode.)
+"""
 
 
 class CGIDirectory(resource.Resource, filepath.FilePath[AnyStr]):
