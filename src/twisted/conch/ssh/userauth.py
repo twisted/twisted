@@ -280,8 +280,10 @@ class SSHUserAuthServer(service.SSHService):
         try:
             pubKey = keys.Key.fromString(blob)
         except keys.BadKeyError:
-            error = "Unsupported key type {} or bad key".format(algName.decode("ascii"))
-            self._log.error(error)
+            self._log.error(
+                "Unsupported key type ({keyType}) or bad key",
+                keyType=algName.decode("ascii"),
+            )
             return defer.fail(UnauthorizedLogin(error))
 
         signature = hasSig and getNS(rest)[0] or None
