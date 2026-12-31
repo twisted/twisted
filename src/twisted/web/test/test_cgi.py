@@ -233,11 +233,11 @@ class CGITests(_StartServerAndTearDownMixin, unittest.TestCase):
             headers = json.loads(response.decode("ascii"))
             self.assertEqual(
                 headers["HTTP_X_INNOCENT_HEADER"],
-                "innocent",
+                "innocEnt",
             )
             self.assertEqual(
                 headers["HTTP_X-INNOCENT-HEADER"],
-                "guilty",
+                "guiLty",
             )
 
         return (
