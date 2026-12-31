@@ -7,7 +7,7 @@ Test cases for L{twisted.logger._logger}.
 
 from __future__ import annotations
 
-from typing import cast
+from typing import LiteralString, cast
 
 from zope.interface import implementer
 
@@ -29,7 +29,10 @@ class TestLogger(Logger):
     """
 
     def emit(
-        self, level: NamedConstant, format: str | None = None, **kwargs: object
+        self,
+        level: NamedConstant,
+        format: LiteralString | None = None,
+        **kwargs: object,
     ) -> None:
         @implementer(ILogObserver)
         def observer(event: LogEvent) -> None:
