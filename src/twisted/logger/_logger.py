@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from time import time
 from types import TracebackType
-from typing import Any, ContextManager, Protocol, cast
+from typing import Any, ContextManager, LiteralString, Protocol, cast
 
 from twisted.python.compat import currentframe
 from twisted.python.failure import Failure
@@ -188,7 +188,7 @@ class Logger:
         return f"<{self.__class__.__name__} {self.namespace!r}>"
 
     def emit(
-        self, level: LogLevel, format: str | None = None, **kwargs: object
+        self, level: LogLevel, format: LiteralString | None = None, **kwargs: object
     ) -> None:
         """
         Emit a log event to all log observers at the given level.
@@ -228,7 +228,7 @@ class Logger:
 
     def failure(
         self,
-        format: str,
+        format: LiteralString,
         failure: Failure | None = None,
         level: LogLevel = LogLevel.critical,
         **kwargs: object,
@@ -281,7 +281,7 @@ class Logger:
 
         self.emit(level, format, log_failure=failure, **kwargs)
 
-    def debug(self, format: str | None = None, **kwargs: object) -> None:
+    def debug(self, format: LiteralString | None = None, **kwargs: object) -> None:
         """
         Emit a log event at log level L{LogLevel.debug}.
 
@@ -296,7 +296,7 @@ class Logger:
         """
         self.emit(LogLevel.debug, format, **kwargs)
 
-    def info(self, format: str | None = None, **kwargs: object) -> None:
+    def info(self, format: LiteralString | None = None, **kwargs: object) -> None:
         """
         Emit a log event at log level L{LogLevel.info}.
 
@@ -311,7 +311,7 @@ class Logger:
         """
         self.emit(LogLevel.info, format, **kwargs)
 
-    def warn(self, format: str | None = None, **kwargs: object) -> None:
+    def warn(self, format: LiteralString | None = None, **kwargs: object) -> None:
         """
         Emit a log event at log level L{LogLevel.warn}.
 
@@ -326,7 +326,7 @@ class Logger:
         """
         self.emit(LogLevel.warn, format, **kwargs)
 
-    def error(self, format: str | None = None, **kwargs: object) -> None:
+    def error(self, format: LiteralString | None = None, **kwargs: object) -> None:
         """
         Emit a log event at log level L{LogLevel.error}.
 
@@ -341,7 +341,7 @@ class Logger:
         """
         self.emit(LogLevel.error, format, **kwargs)
 
-    def critical(self, format: str | None = None, **kwargs: object) -> None:
+    def critical(self, format: LiteralString | None = None, **kwargs: object) -> None:
         """
         Emit a log event at log level L{LogLevel.critical}.
 
@@ -357,7 +357,10 @@ class Logger:
         self.emit(LogLevel.critical, format, **kwargs)
 
     def failuresHandled(
-        self, format: str, level: LogLevel = LogLevel.critical, **kwargs: object
+        self,
+        format: LiteralString,
+        level: LogLevel = LogLevel.critical,
+        **kwargs: object,
     ) -> ContextManager[Operation]:
         """
         Run some application code, logging a failure and emitting a traceback
@@ -402,7 +405,7 @@ class Logger:
 
     def failureHandler(
         self,
-        staticMessage: str,
+        staticMessage: LiteralString,
         level: LogLevel = LogLevel.critical,
     ) -> ContextManager[None]:
         """
