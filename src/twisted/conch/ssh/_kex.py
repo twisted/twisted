@@ -59,7 +59,7 @@ class _IKexAlgorithm(Interface):
     preference: int = Attribute(
         "An L{int} giving the preference of the algorithm when negotiating "
         "key exchange. Algorithms with lower precedence values are more "
-        "preferred."
+        "preferred. We try to keep the values in sync with latest OpenSSH release."
     )
 
     hashProcessor: _HashFactory = Attribute(
@@ -144,7 +144,7 @@ class _Curve25519SHA256:
     U{https://datatracker.ietf.org/doc/draft-ietf-curdle-ssh-curves/}.
     """
 
-    preference = 1
+    preference = 2
     hashProcessor = sha256
 
 
@@ -246,7 +246,7 @@ class _DHGroup14SHA1:
 
 
 # Which ECDH hash function to use is dependent on the size.
-_kexAlgorithms: dict[str, _IKexAlgorithm] = {
+_kexAlgorithms: dict[KexType, _IKexAlgorithm] = {
     KexType.MLKEM768X25519_SHA256: _MLKEM768X25519SHA256(),
     KexType.CURVE25519_SHA256: _Curve25519SHA256(),
     KexType.CURVE25519_SHA256_LIBSSH: _Curve25519SHA256LibSSH(),
@@ -256,6 +256,17 @@ _kexAlgorithms: dict[str, _IKexAlgorithm] = {
     KexType.ECDH_SHA2_NISTP256: _ECDH256(),
     KexType.ECDH_SHA2_NISTP384: _ECDH384(),
     KexType.ECDH_SHA2_NISTP521: _ECDH512(),
+}
+
+_kexNISTP = {
+    KexType.ECDH_SHA2_NISTP256,
+    KexType.ECDH_SHA2_NISTP384,
+    KexType.ECDH_SHA2_NISTP521,
+}
+
+_kexCurve25519 = {
+    KexType.CURVE25519_SHA256,
+    KexType.CURVE25519_SHA256_LIBSSH,
 }
 
 
@@ -273,9 +284,11 @@ def getKex(kexAlgorithm: bytes) -> _IKexAlgorithm:
     @raises ConchError: if the key exchange algorithm is not found.
     """
     name = kexAlgorithm.decode("ascii")
-    if name not in _kexAlgorithms:
+    try:
+        kex_type = KexType(name)
+    except ValueError:
         raise error.ConchError(f"Unsupported key exchange algorithm: {kexAlgorithm!r}")
-    return _kexAlgorithms[name]
+    return _kexAlgorithms[kex_type]
 
 
 def isEllipticCurve(kexAlgorithm: bytes) -> bool:
@@ -383,19 +396,12 @@ def getSupportedKeyExchanges() -> list[bytes]:
     backend = default_backend()
     kexAlgorithms = []
     for keyAlgorithm in list(_kexAlgorithms):
-        if keyAlgorithm in (
-            KexType.ECDH_SHA2_NISTP256,
-            KexType.ECDH_SHA2_NISTP384,
-            KexType.ECDH_SHA2_NISTP521,
-        ):
+        if keyAlgorithm in _kexNISTP:
             keyAlgorithmDsa = keyAlgorithm.replace("ecdh", "ecdsa").encode("ascii")
             supported = backend.elliptic_curve_exchange_algorithm_supported(
                 ec.ECDH(), _curveTable[keyAlgorithmDsa]
             )
-        elif keyAlgorithm in (
-            KexType.CURVE25519_SHA256,
-            KexType.CURVE25519_SHA256_LIBSSH,
-        ):
+        elif keyAlgorithm in _kexCurve25519:
             supported = backend.x25519_supported()
         elif keyAlgorithm == KexType.MLKEM768X25519_SHA256:
             # If we support mklem we most probably also support x25519

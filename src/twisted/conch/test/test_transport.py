@@ -1766,7 +1766,7 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
         error = self.assertRaises(
             UnsupportedAlgorithm,
             self.proto._ssh_KEX_ECDH_INIT,
-            b'\x00\x00\x00 @\xa3\x1cq\xf6\x05K\x88\xc6\xbf{O}\xdd,\xc6\x84\x07\xbb\xb7J"*\xdc\xa40\xec\x04\x89\xa1yJ',
+            b"packet-content-ignored-for-this-test",
         )
         self.assertEqual(str(error), "unused-key")
 

@@ -15,6 +15,10 @@ from twisted.python import log
 Example of using a simple SSH client.
 
 It will try to authenticate with a SSH key or ask for a password.
+
+You can generate SSH keys using:
+
+$ ckeygen -t rsa -f ssh-keys/client_rsa
 """
 
 if len(sys.argv) < 3:

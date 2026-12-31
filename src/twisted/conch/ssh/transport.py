@@ -18,12 +18,13 @@ import types
 import zlib
 from collections.abc import Callable
 from hashlib import md5, sha1, sha256, sha384, sha512
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Generator, Literal, TypeAlias
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import dh, ec, x25519
+from cryptography.hazmat.primitives.asymmetric.types import PublicKeyTypes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 try:
@@ -1370,23 +1371,18 @@ class SSHTransportBase(protocol.Protocol):
         ):
             return x25519.X25519PrivateKey.generate()
 
-        # This code is never reache since we fail earlier for unsupported algorithms
+        # This code is never reached since we fail earlier for unsupported algorithms
         # as there will be no match between the server and the client.
         raise UnsupportedAlgorithm(  # pragma: no cover
             "Cannot generate elliptic curve private key for {!r}".format(self.kexAlg)
         )
 
-    def _encodeECPublicKey(self, ecPub):
+    def _encodeECPublicKey(self, ecPub: PublicKeyTypes) -> bytes:
         """
         Encode an elliptic curve public key to bytes.
 
-        @type ecPub: The appropriate public key type matching
-            C{self.kexAlg}: L{ec.EllipticCurvePublicKey} for
-            C{ecdh-sha2-nistp*}, or L{x25519.X25519PublicKey} for
-            C{curve25519-sha256}.
         @param ecPub: The public key to encode.
 
-        @rtype: L{bytes}
         @return: The encoded public key.
         """
         kexAlg = self.kexAlg.decode("ascii")
@@ -1427,11 +1423,7 @@ class SSHTransportBase(protocol.Protocol):
         """
         kexAlg = self.kexAlg.decode("ascii")
         if kexAlg.startswith(_kex.KexType.ECDH_SHA2_NISTP_PREFIX):
-            try:
-                curve = keys._curveTable[b"ecdsa" + self.kexAlg[4:]]
-            except KeyError:  # pragma: no cover
-                # This is not reached since we fail earlier since there will be no match between the server and the client.
-                raise UnsupportedAlgorithm("unused-key")
+            curve = keys._curveTable[b"ecdsa" + self.kexAlg[4:]]
 
             theirECPub = ec.EllipticCurvePublicKey.from_encoded_point(
                 curve, theirECPubBytes
@@ -1973,7 +1965,7 @@ class SSHClientTransport(SSHTransportBase):
             ),
         )
 
-    def _ssh_KEXINIT_ECDH_REPLY(self):
+    def _ssh_KEXINIT_ECDH_REPLY(self) -> None:
         """
         Send the response to KEXINIT asking for an ECDH key exchange.
         """
@@ -2028,7 +2020,7 @@ class SSHClientTransport(SSHTransportBase):
 
         return self._continueAfterHostKeyVerification(packet, _continue_KEX_ECDH_REPLY)
 
-    def _ssh_KEXINIT_PQHYBRID_REPLY(self):
+    def _ssh_KEXINIT_PQHYBRID_REPLY(self) -> None:
         """
         Send the response to KEXINIT asking for a PQ hybrid key exchange.
 
@@ -2041,7 +2033,7 @@ class SSHClientTransport(SSHTransportBase):
         C_PK2 represents the 'pk' output of the corresponding post-quantum KEM's
         'KeyGen' at the client.
 
-        See https://www.ietf.org/archive/id/draft-ietf-sshm-mlkem-hybrid-kex-10.html
+        See U{https://www.ietf.org/archive/id/draft-ietf-sshm-mlkem-hybrid-kex-10.html}
         """
         self.ecPriv = self._generateECPrivateKey()
         self.ecPub = self.ecPriv.public_key()
@@ -2060,10 +2052,11 @@ class SSHClientTransport(SSHTransportBase):
         """
         Called to handle a reply from the server _ssh_KEX_HYBRID_INIT
 
-        byte     SSH_MSG_KEX_HYBRID_REPLY
-        string   K_S, server's public host key
-        string   S_REPLY
-        string   the signature on the exchange hash
+        Response payload::
+            byte     SSH_MSG_KEX_HYBRID_REPLY
+            string   K_S, server's public host key
+            string   S_REPLY
+            string   the signature on the exchange hash
 
         S_REPLY is contatenated as CIPHERTEXT || SERVER_PUBLIC_BLOB
 
@@ -2111,46 +2104,42 @@ class SSHClientTransport(SSHTransportBase):
             packet, _continue_KEX_HYBRID_REPLY
         )
 
+    @defer.inlineCallbacks
     def _continueAfterHostKeyVerification(
         self,
         packet: bytes,
         callback: Callable[[bytes, bytes, bytes], tuple[bytes, bytes]],
-    ) -> defer.Deferred[bool]:
+    ) -> Generator[Any, Any, Any]:
         """
-        Shared code for deserializing and calling the host key verification after receiving it from the server.
-
-        It is used to be used for ECDH and hybrid key exchanges.
+        In ECDH and hybrid key exchanges, deserialize the host key received from the server, and verify it.
         """
-
-        def cbCheckExchangeHash(result, hostKey, signature):
-            exchangeHash, sharedSecret = result
-            if not keys.Key.fromString(hostKey).verify(signature, exchangeHash):
-                self.sendDisconnect(DISCONNECT_KEY_EXCHANGE_FAILED, b"bad signature")
-                return
-
-            self._keySetup(sharedSecret, exchangeHash)
-
         # Get the host public key,
         # the raw ECDH public key bytes and the signature
         hostKey, pubKey, signature, packet = getNS(packet, 3)
         fingerprint = b":".join(
             [binascii.hexlify(ch) for ch in iterbytes(md5(hostKey).digest())]
         )
-        d = self.verifyHostKey(hostKey, fingerprint)
-        d.addCallback(
-            lambda _, hostKey, pubKey, signature: callback(hostKey, pubKey, signature),
-            hostKey,
-            pubKey,
-            signature,
-        )
-        d.addCallback(cbCheckExchangeHash, hostKey, signature)
-        d.addErrback(
-            lambda unused: self.sendDisconnect(
+
+        try:
+            yield self.verifyHostKey(hostKey, fingerprint)
+        except Exception:
+            # The verifyHostKey interface does not require a specific exception type.
+            # We don't want to send too much details to the peer.
+            # We don't add extra logs here, since we assume that each C{verifyHostKey} implementation will handle its own logging.
+            # But we disclose which kex was negotiated.
+            self.sendDisconnect(
                 DISCONNECT_HOST_KEY_NOT_VERIFIABLE,
-                f"bad host key [{self.kexAlg}] {unused}".encode(),
+                f"bad host key [{self.kexAlg}]".encode(),
             )
-        )
-        return d
+            return
+
+        exchangeHash, sharedSecret = callback(hostKey, pubKey, signature)
+
+        if not keys.Key.fromString(hostKey).verify(signature, exchangeHash):
+            self.sendDisconnect(DISCONNECT_KEY_EXCHANGE_FAILED, b"bad signature")
+            return
+
+        self._keySetup(sharedSecret, exchangeHash)
 
     def _ssh_KEXDH_REPLY(self, packet):
         """
@@ -2200,10 +2189,6 @@ class SSHClientTransport(SSHTransportBase):
 
         It also handles SSH_MSG_KEX_HYBRID_REPLY.
 
-        Payload::
-            string g (group generator)
-            string p (group prime)
-
         @type packet: L{bytes}
         @param packet: The message data.
         """
@@ -2216,7 +2201,9 @@ class SSHClientTransport(SSHTransportBase):
         if _kex.isPQHybrid(self.kexAlg):
             return self._ssh_KEX_HYBRID_REPLY(packet)
 
-        # We have a variable DH group exchange.
+        # We have a variable DH group exchange with payload:
+        # string g (group generator)
+        # string p (group prime)
         self.p, rest = getMP(packet)
         self.g, rest = getMP(rest)
         self._startEphemeralDH()

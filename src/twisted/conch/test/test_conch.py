@@ -575,8 +575,10 @@ class OpenSSHKeyExchangeTests(ConchServerSetupMixin, OpenSSHClientMixin, TestCas
     OpenSSH.
 
     These are tests for both server-side and client-side:
-    * OpenSSH client is used to connect to conch SSH server.
-    * Conch SSH client is used to connect to conch SSH server.
+
+        - OpenSSH client is used to connect to conch SSH server.
+
+        - Conch SSH client is used to connect to conch SSH server.
     """
 
     def assertExecuteWithKexAlgorithm(self, keyExchangeAlgo: str) -> Deferred[Any]:
