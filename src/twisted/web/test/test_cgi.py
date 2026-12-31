@@ -226,7 +226,7 @@ class CGITests(_StartServerAndTearDownMixin, unittest.TestCase):
         agent = client.Agent(reactor)
 
         headers = http_headers.Headers(
-            {b"X-Innocent-Header": [b"innocent"], b"X_Innocent_Header": [b"guilty"]}
+            {b"X-Innocent-Header": [b"innocEnt"], b"X_Innocent_Header": [b"guiLty"]}
         )
 
         def checkResponse(response: bytes) -> None:
