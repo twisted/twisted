@@ -13,9 +13,6 @@ from typing import overload
 
 from cryptography.utils import int_to_bytes
 
-from twisted.python.deprecate import deprecated
-from twisted.python.versions import Version
-
 __all__ = ["NS", "getNS", "MP", "getMP", "ffs"]
 
 
@@ -86,10 +83,3 @@ def ffs(c, s):
     for i in c:
         if i in s:
             return i
-
-
-@deprecated(Version("Twisted", 16, 5, 0))
-def install():
-    # This used to install gmpy, but is technically public API, so just do
-    # nothing.
-    pass

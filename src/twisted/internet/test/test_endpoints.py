@@ -4145,9 +4145,8 @@ class SSLClientStringTests(unittest.TestCase):
         privateCert._setPrivateKey(KeyPair(certOptions.privateKey))
         self.assertEqual(privateCert, testPrivateCertificate)
         expectedCerts = [
-            Certificate.loadPEM(x.getContent())
-            for x in [casPath.child("thing1.pem"), casPath.child("thing2.pem")]
-            if x.basename().lower().endswith(".pem")
+            Certificate.loadPEM(casPath.child(x).getContent())
+            for x in ["thing1.pem", "thing2.pem"]
         ]
         addedCerts = []
 
