@@ -40,9 +40,8 @@ except ImportError:
     mlkem = None  # type: ignore[assignment]
 
 from twisted import __version__ as twisted_version
-from twisted.conch.ssh import _kex, _mldsa, address, keys
 from twisted.conch.error import ConchError
-from twisted.conch.ssh import _kex, address, keys
+from twisted.conch.ssh import _kex, _mldsa, address, keys
 from twisted.conch.ssh.common import MP, NS, ffs, getMP, getNS
 from twisted.conch.ssh.service import SSHService
 from twisted.internet import defer, protocol
