@@ -37,7 +37,7 @@ if cryptography:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import dh, ec
 
-    from twisted.conch.ssh import common, factory, keys, transport
+    from twisted.conch.ssh import _mldsa, common, factory, keys, transport
     from twisted.conch.test import keydata
 
     X25519_SUPPORTED = default_backend().x25519_supported()
@@ -287,15 +287,6 @@ class MockFactory(factory.SSHFactory):
 
     services = {b"ssh-userauth": MockService}
 
-    def getPublicKeys(self):
-        """
-        Return the public keys that authenticate this server.
-        """
-        return {
-            b"ssh-rsa": keys.Key.fromString(keydata.publicRSA_openssh),
-            b"ssh-dsa": keys.Key.fromString(keydata.publicDSA_openssh),
-        }
-
     def getPrivateKeys(self):
         """
         Return the private keys that authenticate this server.
@@ -321,38 +312,6 @@ class MockFactory(factory.SSHFactory):
         # See OpenSSHFactory.getPrimes.
         group14 = _kex.getDHGeneratorAndPrime(b"diffie-hellman-group14-sha1")
         return {2048: [group14], 4096: [(5, 7)]}
-
-
-class MockOldFactoryPublicKeys(MockFactory):
-    """
-    The old SSHFactory returned mappings from key names to strings from
-    getPublicKeys().  We return those here for testing.
-    """
-
-    def getPublicKeys(self):
-        """
-        We used to map key types to public key blobs as strings.
-        """
-        keys = MockFactory.getPublicKeys(self)
-        for name, key in keys.items()[:]:
-            keys[name] = key.blob()
-        return keys
-
-
-class MockOldFactoryPrivateKeys(MockFactory):
-    """
-    The old SSHFactory returned mappings from key names to cryptography key
-    objects from getPrivateKeys().  We return those here for testing.
-    """
-
-    def getPrivateKeys(self):
-        """
-        We used to map key types to cryptography key objects.
-        """
-        keys = MockFactory.getPrivateKeys(self)
-        for name, key in keys.items()[:]:
-            keys[name] = key.keyObject
-        return keys
 
 
 def generatePredictableKey(transport):
@@ -1492,17 +1451,11 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
     Tests for SSHServerTransport.
     """
 
-    def test__getHostKeys(self):
+    def test__getHostKey(self):
         """
-        L{transport.SSHServerTransport._getHostKeys} returns host keys from
+        L{transport.SSHServerTransport._getHostKey} returns host key from
         the factory, looked up by public key signature algorithm.
         """
-        self.proto.factory.publicKeys = {
-            b"ssh-rsa": keys.Key.fromString(keydata.publicRSA_openssh),
-            b"ssh-dss": keys.Key.fromString(keydata.publicDSA_openssh),
-            b"ecdsa-sha2-nistp256": keys.Key.fromString(keydata.publicECDSA_openssh),
-            b"ssh-ed25519": keys.Key.fromString(keydata.publicEd25519_openssh),
-        }
         self.proto.factory.privateKeys = {
             b"ssh-rsa": keys.Key.fromString(keydata.privateRSA_openssh),
             b"ssh-dss": keys.Key.fromString(keydata.privateDSA_openssh),
@@ -1510,48 +1463,30 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
             b"ssh-ed25519": keys.Key.fromString(keydata.privateEd25519_openssh_new),
         }
         self.assertEqual(
-            self.proto._getHostKeys(b"ssh-rsa"),
-            (
-                self.proto.factory.publicKeys[b"ssh-rsa"],
-                self.proto.factory.privateKeys[b"ssh-rsa"],
-            ),
+            self.proto._getHostKey(b"ssh-rsa"),
+            self.proto.factory.privateKeys[b"ssh-rsa"],
         )
         self.assertEqual(
-            self.proto._getHostKeys(b"rsa-sha2-256"),
-            (
-                self.proto.factory.publicKeys[b"ssh-rsa"],
-                self.proto.factory.privateKeys[b"ssh-rsa"],
-            ),
+            self.proto._getHostKey(b"rsa-sha2-256"),
+            self.proto.factory.privateKeys[b"ssh-rsa"],
         )
         self.assertEqual(
-            self.proto._getHostKeys(b"rsa-sha2-512"),
-            (
-                self.proto.factory.publicKeys[b"ssh-rsa"],
-                self.proto.factory.privateKeys[b"ssh-rsa"],
-            ),
+            self.proto._getHostKey(b"rsa-sha2-512"),
+            self.proto.factory.privateKeys[b"ssh-rsa"],
         )
         self.assertEqual(
-            self.proto._getHostKeys(b"ssh-dss"),
-            (
-                self.proto.factory.publicKeys[b"ssh-dss"],
-                self.proto.factory.privateKeys[b"ssh-dss"],
-            ),
+            self.proto._getHostKey(b"ssh-dss"),
+            self.proto.factory.privateKeys[b"ssh-dss"],
         )
         self.assertEqual(
-            self.proto._getHostKeys(b"ecdsa-sha2-nistp256"),
-            (
-                self.proto.factory.publicKeys[b"ecdsa-sha2-nistp256"],
-                self.proto.factory.privateKeys[b"ecdsa-sha2-nistp256"],
-            ),
+            self.proto._getHostKey(b"ecdsa-sha2-nistp256"),
+            self.proto.factory.privateKeys[b"ecdsa-sha2-nistp256"],
         )
         self.assertEqual(
-            self.proto._getHostKeys(b"ssh-ed25519"),
-            (
-                self.proto.factory.publicKeys[b"ssh-ed25519"],
-                self.proto.factory.privateKeys[b"ssh-ed25519"],
-            ),
+            self.proto._getHostKey(b"ssh-ed25519"),
+            self.proto.factory.privateKeys[b"ssh-ed25519"],
         )
-        self.assertRaises(KeyError, self.proto._getHostKeys, b"ecdsa-sha2-nistp384")
+        self.assertRaises(KeyError, self.proto._getHostKey, b"ecdsa-sha2-nistp384")
 
     def test_KEXINITMultipleAlgorithms(self):
         """
@@ -1724,7 +1659,8 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
         self.proto.supportedPublicKeys = [keyAlgorithm]
         self.proto.dataReceived(self.transport.value())
 
-        pubHostKey, privHostKey = self.proto._getHostKeys(keyAlgorithm)
+        privHostKey = self.proto._getHostKey(keyAlgorithm)
+        pubHostKeyBlob = privHostKey.public().blob()
         g, p = _kex.getDHGeneratorAndPrime(kexAlgorithm)
         e = pow(g, 5000, p)
 
@@ -1737,7 +1673,7 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
         h = sha1()
         h.update(common.NS(self.proto.ourVersionString) * 2)
         h.update(common.NS(self.proto.ourKexInitPayload) * 2)
-        h.update(common.NS(pubHostKey.blob()))
+        h.update(common.NS(pubHostKeyBlob))
         h.update(common.MP(e))
         h.update(f)
         h.update(sharedSecret)
@@ -1750,7 +1686,7 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
             [
                 (
                     transport.MSG_KEXDH_REPLY,
-                    common.NS(pubHostKey.blob()) + f + common.NS(signature),
+                    common.NS(pubHostKeyBlob) + f + common.NS(signature),
                 ),
                 (transport.MSG_NEWKEYS, b""),
             ],
@@ -1761,38 +1697,14 @@ class ServerSSHTransportTests(ServerSSHTransportBaseCase, TransportTestCase):
         Test that if the server receives a KEX_DH_GEX_REQUEST_OLD message
         and the key exchange algorithm is not set, we raise a ConchError.
         """
-        self.proto.kexAlg = b"bad-curve"
+        self.proto.kexAlg = b"ecdh-sha2-nistp042"
         self.proto.keyAlg = b"ssh-rsa"
-        self.assertRaises(
+        error = self.assertRaises(
             UnsupportedAlgorithm,
             self.proto._ssh_KEX_ECDH_INIT,
-            common.NS(b"unused-key"),
+            b"packet-content-ignored-for-this-test",
         )
-
-    def test_checkBad_KEX_INIT_CurveName(self):
-        """
-        Test that if the server received a bad name for a curve
-        we raise an UnsupportedAlgorithm error.
-        """
-        kexmsg = (
-            b"\xAA" * 16
-            + common.NS(b"ecdh-sha2-nistp256")
-            + common.NS(b"ssh-rsa")
-            + common.NS(b"aes256-ctr")
-            + common.NS(b"aes256-ctr")
-            + common.NS(b"hmac-sha1")
-            + common.NS(b"hmac-sha1")
-            + common.NS(b"none")
-            + common.NS(b"none")
-            + common.NS(b"")
-            + common.NS(b"")
-            + b"\x00"
-            + b"\x00\x00\x00\x00"
-        )
-
-        self.proto.ssh_KEXINIT(kexmsg)
-        self.assertRaises(AttributeError)
-        self.assertRaises(UnsupportedAlgorithm)
+        self.assertEqual(str(error), "unused-key")
 
     def test_KEXDH_INIT_GROUP14(self):
         """
@@ -1999,7 +1911,8 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
         message with a public key and signature.
         """
         self.test_KEX_DH_GEX_REQUEST_OLD()
-        pubHostKey, privHostKey = self.proto._getHostKeys(b"ssh-rsa")
+        privHostKey = self.proto._getHostKey(b"ssh-rsa")
+        pubHostKeyBlob = privHostKey.public().blob()
         e = pow(self.proto.g, 3, self.proto.p)
         y = common.getMP(b"\x00\x00\x01\x00" + b"\x99" * 512)[0]
         self.assertEqual(self.proto.dhSecretKey.private_numbers().x, y)
@@ -2009,7 +1922,7 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
         h = self.hashProcessor()
         h.update(common.NS(self.proto.ourVersionString) * 2)
         h.update(common.NS(self.proto.ourKexInitPayload) * 2)
-        h.update(common.NS(pubHostKey.blob()))
+        h.update(common.NS(pubHostKeyBlob))
         h.update(b"\x00\x00\x04\x00")
         h.update(common.MP(self.proto.p))
         h.update(common.MP(self.proto.g))
@@ -2023,7 +1936,7 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
             [
                 (
                     transport.MSG_KEX_DH_GEX_REPLY,
-                    common.NS(pubHostKey.blob())
+                    common.NS(pubHostKeyBlob)
                     + f
                     + common.NS(privHostKey.sign(exchangeHash)),
                 ),
@@ -2038,7 +1951,8 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
         with a public key and signature.
         """
         self.test_KEX_DH_GEX_REQUEST()
-        pubHostKey, privHostKey = self.proto._getHostKeys(b"ssh-rsa")
+        privHostKey = self.proto._getHostKey(b"ssh-rsa")
+        pubHostKeyBlob = privHostKey.public().blob()
         e = pow(self.proto.g, 3, self.proto.p)
         y = common.getMP(b"\x00\x00\x01\x00" + b"\x99" * 256)[0]
         f = _MPpow(self.proto.g, y, self.proto.p)
@@ -2048,7 +1962,7 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
 
         h.update(common.NS(self.proto.ourVersionString) * 2)
         h.update(common.NS(self.proto.ourKexInitPayload) * 2)
-        h.update(common.NS(pubHostKey.blob()))
+        h.update(common.NS(pubHostKeyBlob))
         h.update(b"\x00\x00\x04\x00\x00\x00\x08\x00\x00\x00\x0c\x00")
         h.update(common.MP(self.proto.p))
         h.update(common.MP(self.proto.g))
@@ -2061,7 +1975,7 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
             self.packets[1],
             (
                 transport.MSG_KEX_DH_GEX_REPLY,
-                common.NS(pubHostKey.blob())
+                common.NS(pubHostKeyBlob)
                 + f
                 + common.NS(privHostKey.sign(exchangeHash)),
             ),
@@ -2075,7 +1989,8 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
         KEX_DH_GEX_INIT message with a public key and signature.
         """
         self.test_KEX_DH_GEX_REQUEST(keyAlgorithm=b"rsa-sha2-512")
-        pubHostKey, privHostKey = self.proto._getHostKeys(b"rsa-sha2-512")
+        privHostKey = self.proto._getHostKey(b"rsa-sha2-512")
+        pubHostKeyBlob = privHostKey.public().blob()
         e = pow(self.proto.g, 3, self.proto.p)
         y = common.getMP(b"\x00\x00\x01\x00" + b"\x99" * 256)[0]
         f = _MPpow(self.proto.g, y, self.proto.p)
@@ -2085,7 +2000,7 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
 
         h.update(common.NS(self.proto.ourVersionString) * 2)
         h.update(common.NS(self.proto.ourKexInitPayload) * 2)
-        h.update(common.NS(pubHostKey.blob()))
+        h.update(common.NS(pubHostKeyBlob))
         h.update(b"\x00\x00\x04\x00\x00\x00\x08\x00\x00\x00\x0c\x00")
         h.update(common.MP(self.proto.p))
         h.update(common.MP(self.proto.g))
@@ -2098,7 +2013,7 @@ class ServerSSHTransportDHGroupExchangeBaseCase(ServerSSHTransportBaseCase):
             self.packets[1],
             (
                 transport.MSG_KEX_DH_GEX_REPLY,
-                common.NS(pubHostKey.blob())
+                common.NS(pubHostKeyBlob)
                 + f
                 + common.NS(
                     privHostKey.sign(exchangeHash, signatureType=b"rsa-sha2-512")
@@ -2141,7 +2056,8 @@ class ServerSSHTransportECDHBaseCase(ServerSSHTransportBaseCase):
         self.proto.supportedPublicKeys = [b"ssh-rsa"]
         self.proto.dataReceived(self.transport.value())
 
-        pubHostKey, privHostKey = self.proto._getHostKeys(b"ssh-rsa")
+        privHostKey = self.proto._getHostKey(b"ssh-rsa")
+        pubHostKeyBlob = privHostKey.public().blob()
         ecPriv = self.proto._generateECPrivateKey()
         ecPub = ecPriv.public_key()
         encPub = self.proto._encodeECPublicKey(ecPub)
@@ -2157,7 +2073,7 @@ class ServerSSHTransportECDHBaseCase(ServerSSHTransportBaseCase):
         h.update(common.NS(self.proto.ourVersionString))
         h.update(common.NS(self.proto.otherKexInitPayload))
         h.update(common.NS(self.proto.ourKexInitPayload))
-        h.update(common.NS(pubHostKey.blob()))
+        h.update(common.NS(pubHostKeyBlob))
         h.update(common.NS(encPub))
         h.update(common.NS(self.proto._encodeECPublicKey(self.proto.ecPub)))
         h.update(sharedSecret)
@@ -2170,7 +2086,7 @@ class ServerSSHTransportECDHBaseCase(ServerSSHTransportBaseCase):
             [
                 (
                     transport.MSG_KEXDH_REPLY,
-                    common.NS(pubHostKey.blob())
+                    common.NS(pubHostKeyBlob)
                     + common.NS(self.proto._encodeECPublicKey(self.proto.ecPub))
                     + common.NS(signature),
                 ),
@@ -2243,13 +2159,14 @@ class ServerSSHTransportMLKEM768X25519Tests(
         k_cl = c_sk1.exchange(x25519.X25519PublicKey.from_public_bytes(s_pk1))
         sharedSecret = self.hashProcessor(k_pq + k_cl).digest()
 
-        pubHostKey, _ = self.proto._getHostKeys(b"ssh-rsa")
+        privHostKey = self.proto._getHostKey(b"ssh-rsa")
+        pubHostKeyBlob = privHostKey.public().blob()
         h = self.hashProcessor()
         h.update(common.NS(self.proto.otherVersionString))
         h.update(common.NS(self.proto.ourVersionString))
         h.update(common.NS(self.proto.otherKexInitPayload))
         h.update(common.NS(self.proto.ourKexInitPayload))
-        h.update(common.NS(pubHostKey.blob()))
+        h.update(common.NS(pubHostKeyBlob))
         h.update(common.NS(cInit))
         h.update(common.NS(sReply))
         h.update(common.NS(sharedSecret))
@@ -2339,6 +2256,7 @@ class ClientSSHTransportBaseCase(ServerAndClientSSHTransportBaseCase):
     def setUp(self):
         TransportTestCase.setUp(self)
         self.blob = keys.Key.fromString(keydata.publicRSA_openssh).blob()
+        self.proto.supportedPublicKeys = [b"ssh-rsa"]
         self.privObj = keys.Key.fromString(keydata.privateRSA_openssh)
         self.calledVerifyHostKey = False
         self.proto.verifyHostKey = self.verifyHostKey
@@ -2382,6 +2300,20 @@ class ClientSSHTransportTests(ClientSSHTransportBaseCase, TransportTestCase):
         self.assertEqual(ne.inCipType, b"aes256-ctr")
         self.assertEqual(ne.outMACType, b"hmac-sha1")
         self.assertEqual(ne.inMACType, b"hmac-sha1")
+
+    def test_compositeRequiresCompositeHostKey(self) -> None:
+        """
+        When the negotiated host key algorithm is ML-DSA-44/Ed25519, receiving
+        a non-composite host key fails with L{keys.BadKeyError} before
+        L{SSHClientTransport.verifyHostKey} is called.
+        """
+        self.proto.keyAlg = _mldsa.SSH_MLDSA44_ED25519
+        rsaHostKey = keys.Key.fromString(keydata.publicRSA_openssh).blob()
+
+        result = self.proto._verifyServerHostKey(rsaHostKey)
+
+        self.failureResultOf(result, keys.BadKeyError)
+        self.assertFalse(self.calledVerifyHostKey)
 
     def test_notImplementedClientMethods(self):
         """
@@ -2625,8 +2557,9 @@ class ClientSSHTransportTests(ClientSSHTransportBaseCase, TransportTestCase):
 
         self.proto.kexAlg = b"ecdh-sha2-nistp256"
 
+        serverHostKey = MockFactory().getPrivateKeys()[b"ssh-rsa"]
         self.proto._ssh_KEX_ECDH_REPLY(
-            common.NS(MockFactory().getPublicKeys()[b"ssh-rsa"].blob())
+            common.NS(serverHostKey.public().blob())
             + common.NS(encPub)
             + common.NS(b"bad-signature")
         )
@@ -2814,8 +2747,9 @@ class ClientSSHTransportDHGroupExchangeBaseCase(ClientSSHTransportBaseCase):
 
         self.proto.kexAlg = b"ecdh-sha2-nistp256"
 
+        serverHostKey = MockFactory().getPrivateKeys()[b"ssh-rsa"]
         self.proto._ssh_KEX_ECDH_REPLY(
-            common.NS(MockFactory().getPublicKeys()[b"ssh-rsa"].blob())
+            common.NS(serverHostKey.public().blob())
             + common.NS(encPub)
             + common.NS(b"bad-signature")
         )
@@ -2878,7 +2812,7 @@ class ClientSSHTransportECDHBaseCase(ClientSSHTransportBaseCase):
         self.test_KEXINIT()
 
         privKey = MockFactory().getPrivateKeys()[b"ssh-rsa"]
-        pubKey = MockFactory().getPublicKeys()[b"ssh-rsa"]
+        pubKey = privKey.public()
         ecPriv = self.proto._generateECPrivateKey()
         ecPub = ecPriv.public_key()
         encPub = self.proto._encodeECPublicKey(ecPub)
@@ -3190,7 +3124,7 @@ class TransportLoopbackTests(TestCase):
         client.errors = []
         client.receiveError = lambda code, desc: client.errors.append((code, desc))
         client.connectionSecure = lambda: client.loseConnection()
-        server.supportedPublicKeys = list(server.factory.getPublicKeys().keys())
+        server.supportedPublicKeys = list(server.factory.getPrivateKeys().keys())
         server = mod(server)
         client = mod(client)
 
@@ -3224,6 +3158,22 @@ class TransportLoopbackTests(TestCase):
         d = loopback.loopbackAsync(server, client)
         d.addCallback(check, server, client)
         return d
+
+    def test_compositeHostKey(self):
+        """
+        A client with default settings can connect to a server whose only
+        host key is a composite key.
+        """
+        key = keys.Key(_mldsa.PrivateKey.fromBytes(keydata.MLDSA44Ed25519Seeds))
+
+        def configure(proto):
+            if not proto.isClient:
+                proto.factory.privateKeys = {key.sshType(): key}
+                proto.factory.publicKeys = {key.sshType(): key.public()}
+                proto.supportedPublicKeys = key.supportedSignatureAlgorithms()
+            return proto
+
+        return self._runClientServer(configure)
 
     def test_ciphers(self):
         """

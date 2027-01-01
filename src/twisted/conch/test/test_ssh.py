@@ -12,7 +12,6 @@ from itertools import chain
 from twisted.conch.test.keydata import (
     privateDSA_openssh,
     privateRSA_openssh,
-    publicDSA_openssh,
     publicRSA_openssh,
 )
 from twisted.conch.test.loopback import LoopbackRelay
@@ -361,12 +360,6 @@ if cryptography is not None:
 
             self.proto = proto
             return proto
-
-        def getPublicKeys(self):
-            return {
-                b"ssh-rsa": keys.Key.fromString(publicRSA_openssh),
-                b"ssh-dss": keys.Key.fromString(publicDSA_openssh),
-            }
 
         def getPrivateKeys(self):
             return {
@@ -861,9 +854,6 @@ class SSHFactoryTests(unittest.TestCase):
     def makeSSHFactory(self, primes=None):
         sshFactory = factory.SSHFactory()
         sshFactory.getPrimes = lambda: primes
-        sshFactory.getPublicKeys = lambda: {
-            b"ssh-rsa": keys.Key.fromString(publicRSA_openssh)
-        }
         sshFactory.getPrivateKeys = lambda: {
             b"ssh-rsa": keys.Key.fromString(privateRSA_openssh)
         }
@@ -901,10 +891,6 @@ class SSHFactoryTests(unittest.TestCase):
         signature algorithms.
         """
         f = factory.SSHFactory()
-        f.getPublicKeys = lambda: {
-            b"ssh-rsa": keys.Key.fromString(publicRSA_openssh),
-            b"ssh-dss": keys.Key.fromString(publicDSA_openssh),
-        }
         f.getPrivateKeys = lambda: {
             b"ssh-rsa": keys.Key.fromString(privateRSA_openssh),
             b"ssh-dss": keys.Key.fromString(privateDSA_openssh),

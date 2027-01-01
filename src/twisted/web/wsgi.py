@@ -100,7 +100,9 @@ class _ErrorStream:
 
         # Note that in old style, message was a tuple.  logger._legacy
         # will overwrite this value if it is not properly formatted here.
-        self._log.error(data, system="wsgi", isError=True, message=(data,))
+        self._log.error(
+            "{data}", data=data, system="wsgi", isError=True, message=(data,)
+        )
 
     def writelines(self, iovec: list[str]) -> None:
         """

@@ -7,7 +7,7 @@ keys.
 """
 from twisted.conch.ssh.factory import SSHFactory
 from twisted.conch.ssh.keys import Key
-from twisted.conch.ssh.transport import SSHClientTransport
+from twisted.conch.ssh.transport import SSHClientTransport, SSHServerTransport
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, succeed
 from twisted.internet.endpoints import (
@@ -15,6 +15,7 @@ from twisted.internet.endpoints import (
     TCP4ServerEndpoint,
     connectProtocol,
 )
+from twisted.internet.interfaces import IAddress
 from twisted.internet.testing import _benchmarkWithReactor as benchmarkWithReactor
 
 PUBLIC_KEY = (
@@ -64,12 +65,20 @@ class BenchmarkSSHServerFactory(SSHFactory):
     A simple SSH server factory with static RSA keys.
     """
 
-    publicKeys = {b"ssh-rsa": Key.fromString(data=PUBLIC_KEY)}
     privateKeys = {b"ssh-rsa": Key.fromString(data=PRIVATE_KEY)}
 
     def __init__(self):
         # Called by the client once disconnected.
         self.clientDisconnected = Deferred()
+
+    def buildProtocol(self, addr: IAddress) -> SSHServerTransport:
+        p = super().buildProtocol(addr)
+        # To have stable results, the test uses fixed algorithms.
+        p.supportedCiphers = [b"aes128-ctr"]
+        p.supportedKeyExchanges = [b"curve25519-sha256"]
+        p.supportedCompressions = [b"none"]
+        p.supportedMACs = [b"hmac-sha2-256"]
+        return p
 
 
 @benchmarkWithReactor

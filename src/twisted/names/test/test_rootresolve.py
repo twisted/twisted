@@ -31,7 +31,6 @@ from twisted.names.error import DNSNameError, ResolverError
 from twisted.names.root import Resolver
 from twisted.names.test.test_util import MemoryReactor
 from twisted.python.log import msg
-from twisted.trial import util
 from twisted.trial.unittest import SynchronousTestCase, TestCase
 
 
@@ -717,22 +716,3 @@ class BootstrapTests(SynchronousTestCase):
             d.callback("192.0.2.101")
 
         self.assertIs(deferredResolver._resolverFactory, raisingResolverFactory)
-
-
-class StubDNSDatagramProtocol:
-    """
-    A do-nothing stand-in for L{DNSDatagramProtocol} which can be used to avoid
-    network traffic in tests where that kind of thing doesn't matter.
-    """
-
-    def query(self, *a, **kw):
-        return Deferred()
-
-
-_retrySuppression = util.suppress(
-    category=DeprecationWarning,
-    message=(
-        "twisted.names.root.retry is deprecated since Twisted 10.0.  Use a "
-        "Resolver object for retry logic."
-    ),
-)

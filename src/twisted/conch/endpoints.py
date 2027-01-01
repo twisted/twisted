@@ -448,7 +448,7 @@ class _CommandTransport(SSHClientTransport):
         self.connectionReady.addBoth(readyFired)
         self.creator = creator
 
-    def verifyHostKey(self, hostKey: Key, fingerprint: bytes) -> Deferred[bool]:
+    def verifyHostKey(self, hostKey: bytes, fingerprint: bytes) -> Deferred[bool]:
         """
         Ask the L{KnownHostsFile} provider available on the factory which
         created this protocol this protocol to verify the given host key.
