@@ -8,6 +8,7 @@ Tests for L{twisted.conch.ssh}.
 
 import struct
 from itertools import chain
+from unittest import skipIf
 
 from twisted.conch.test.keydata import (
     privateDSA_openssh,
@@ -24,6 +25,7 @@ from twisted.python.reflect import requireModule
 from twisted.trial import unittest
 
 cryptography = requireModule("cryptography")
+pwd = requireModule("pwd")
 
 if cryptography:
     from twisted.conch import avatar, error
@@ -1005,6 +1007,7 @@ class MPTests(unittest.TestCase):
         self.assertRaises(struct.error, self.getMP, b"\x02\x00")
 
 
+@skipIf(not pwd, "Required module not available: pwd")
 class SSHCheckerTests(unittest.TestCase):
     """
     Tests for the C{--auth=sshkey:...} checker.  The majority of the
