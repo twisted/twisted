@@ -30,8 +30,8 @@ class SSHFactory(protocol.Factory[Any]):
     """
     A Factory for SSH servers.
 
-    The C{privateKeys} and C{primes} instance members should not be set at init time.
-    They are set when the factory starts via the helper methods L{getPrivateKeys} and L{getPrimes}.
+    @note: The C{privateKeys} and C{primes} instance members should not be set at init time.
+        They are set when the factory starts via the helper methods L{getPrivateKeys} and L{getPrimes}.
 
     @ivar privateKeys: A dictionary mapping SSH key types to private key objects.
     @ivar primes: A dictionary mapping number of bits to lists of (generator, prime)
@@ -94,7 +94,7 @@ class SSHFactory(protocol.Factory[Any]):
         servers host keys.  Returns a dictionary mapping SSH key types to
         L{twisted.conch.ssh.keys.Key} objects.
 
-        NOTE: This is not called when the factory already has private keys set.
+        @note: This is not called by L{SSHFactory.startFactory} when the factory already has private keys set.
         """
         raise NotImplementedError("getPrivateKeys unimplemented")
 
@@ -104,7 +104,7 @@ class SSHFactory(protocol.Factory[Any]):
         primes to use.  Returns a dictionary mapping number of bits to lists of
         tuple of (generator, prime).
 
-        NOTE: This is not called when the factory already has primes set.
+        @note: This is not called by L{SSHFactory.startFactory} when the factory already has primes set.
         """
 
     def getDHPrime(self, bits: int) -> tuple[int, int]:
