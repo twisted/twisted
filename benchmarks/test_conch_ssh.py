@@ -65,7 +65,6 @@ class BenchmarkSSHServerFactory(SSHFactory):
     A simple SSH server factory with static RSA keys.
     """
 
-    publicKeys = {b"ssh-rsa": Key.fromString(data=PUBLIC_KEY)}
     privateKeys = {b"ssh-rsa": Key.fromString(data=PRIVATE_KEY)}
 
     def __init__(self):

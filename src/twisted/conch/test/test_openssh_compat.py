@@ -71,16 +71,6 @@ class OpenSSHFactoryTests(TestCase):
         self.patch(os, "seteuid", self.mockos.seteuid)
         self.patch(os, "setegid", self.mockos.setegid)
 
-    def test_getPublicKeys(self) -> None:
-        """
-        L{OpenSSHFactory.getPublicKeys} should return the available public keys
-        in the data directory
-        """
-        keys = self.factory.getPublicKeys()
-        self.assertEqual(len(keys), 1)
-        keyTypes = keys.keys()
-        self.assertEqual(list(keyTypes), [b"ssh-rsa"])
-
     def test_getPrivateKeys(self) -> None:
         """
         Will return the available private keys in the data directory, ignoring
