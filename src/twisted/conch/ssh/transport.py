@@ -18,12 +18,13 @@ import types
 import zlib
 from collections.abc import Callable
 from hashlib import md5, sha1, sha256, sha384, sha512
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Generator, Literal, TypeAlias
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import dh, ec, x25519
+from cryptography.hazmat.primitives.asymmetric.types import PublicKeyTypes
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 try:
@@ -39,7 +40,8 @@ except ImportError:
     mlkem = None  # type: ignore[assignment]
 
 from twisted import __version__ as twisted_version
-from twisted.conch.ssh import _kex, address, keys
+from twisted.conch.error import ConchError
+from twisted.conch.ssh import _kex, _mldsa, address, keys
 from twisted.conch.ssh.common import MP, NS, ffs, getMP, getNS
 from twisted.conch.ssh.service import SSHService
 from twisted.internet import defer, protocol
@@ -469,7 +471,7 @@ class SSHTransportBase(protocol.Protocol):
     ]
 
     supportedKeyExchanges = _kex.getSupportedKeyExchanges()
-    supportedPublicKeys = []
+    supportedPublicKeys = [_mldsa.SSH_MLDSA44_ED25519]
 
     # Add the supported EC keys, and change the name from ecdh* to ecdsa*
     for eckey in supportedKeyExchanges:
@@ -1353,48 +1355,57 @@ class SSHTransportBase(protocol.Protocol):
             L{x25519.X25519PrivateKey} for C{curve25519-sha256}.
         @return: The generated private key.
         """
-        if self.kexAlg.startswith(b"ecdh-sha2-nistp"):
+        kexAlg = self.kexAlg.decode("ascii")
+        if kexAlg.startswith("ecdh-sha2-nistp"):
             try:
                 curve = keys._curveTable[b"ecdsa" + self.kexAlg[4:]]
             except KeyError:
                 raise UnsupportedAlgorithm("unused-key")
 
             return ec.generate_private_key(curve)
-        elif self.kexAlg in (b"curve25519-sha256", b"curve25519-sha256@libssh.org"):
-            return x25519.X25519PrivateKey.generate()
-        else:
-            raise UnsupportedAlgorithm(
-                "Cannot generate elliptic curve private key for {!r}".format(
-                    self.kexAlg
-                )
-            )
 
-    def _encodeECPublicKey(self, ecPub):
+        if kexAlg in (  # pragma: no branch
+            _kex.KexType.CURVE25519_SHA256,
+            _kex.KexType.CURVE25519_SHA256_LIBSSH,
+            _kex.KexType.MLKEM768X25519_SHA256,
+        ):
+            return x25519.X25519PrivateKey.generate()
+
+        # This code is never reached since we fail earlier for unsupported algorithms
+        # as there will be no match between the server and the client.
+        raise UnsupportedAlgorithm(  # pragma: no cover
+            "Cannot generate elliptic curve private key for {!r}".format(self.kexAlg)
+        )
+
+    def _encodeECPublicKey(self, ecPub: PublicKeyTypes) -> bytes:
         """
         Encode an elliptic curve public key to bytes.
 
-        @type ecPub: The appropriate public key type matching
-            C{self.kexAlg}: L{ec.EllipticCurvePublicKey} for
-            C{ecdh-sha2-nistp*}, or L{x25519.X25519PublicKey} for
-            C{curve25519-sha256}.
         @param ecPub: The public key to encode.
 
-        @rtype: L{bytes}
         @return: The encoded public key.
         """
-        if self.kexAlg.startswith(b"ecdh-sha2-nistp"):
+        kexAlg = self.kexAlg.decode("ascii")
+        if kexAlg.startswith("ecdh-sha2-nistp"):
             return ecPub.public_bytes(
                 serialization.Encoding.X962,
                 serialization.PublicFormat.UncompressedPoint,
             )
-        elif self.kexAlg in (b"curve25519-sha256", b"curve25519-sha256@libssh.org"):
+
+        if kexAlg in (  # pragma: no branch
+            _kex.KexType.CURVE25519_SHA256,
+            _kex.KexType.CURVE25519_SHA256_LIBSSH,
+            _kex.KexType.MLKEM768X25519_SHA256,
+        ):
             return ecPub.public_bytes(
                 serialization.Encoding.Raw, serialization.PublicFormat.Raw
             )
-        else:
-            raise UnsupportedAlgorithm(
-                f"Cannot encode elliptic curve public key for {self.kexAlg!r}"
-            )
+
+        # This is never reached since for unknown algoritms we fail sooner
+        # since there will be no match between the server and the client.
+        raise UnsupportedAlgorithm(  # pragma: no cover
+            f"Cannot encode elliptic curve public key for {self.kexAlg!r}"
+        )
 
     def _generateECSharedSecret(self, ecPriv, theirECPubBytes):
         """
@@ -1410,27 +1421,30 @@ class SSHTransportBase(protocol.Protocol):
         @return: The generated shared secret, as an SSH multiple-precision
             integer.
         """
-        if self.kexAlg.startswith(b"ecdh-sha2-nistp"):
-            try:
-                curve = keys._curveTable[b"ecdsa" + self.kexAlg[4:]]
-            except KeyError:
-                raise UnsupportedAlgorithm("unused-key")
+        kexAlg = self.kexAlg.decode("ascii")
+        if kexAlg.startswith(_kex.KexType.ECDH_SHA2_NISTP_PREFIX):
+            curve = keys._curveTable[b"ecdsa" + self.kexAlg[4:]]
 
             theirECPub = ec.EllipticCurvePublicKey.from_encoded_point(
                 curve, theirECPubBytes
             )
             sharedSecret = ecPriv.exchange(ec.ECDH(), theirECPub)
-        elif self.kexAlg in (b"curve25519-sha256", b"curve25519-sha256@libssh.org"):
+            return _mpFromBytes(sharedSecret)
+
+        if kexAlg in (  # pragma: no cover
+            _kex.KexType.CURVE25519_SHA256,
+            _kex.KexType.CURVE25519_SHA256_LIBSSH,
+            _kex.KexType.MLKEM768X25519_SHA256,
+        ):
             theirECPub = x25519.X25519PublicKey.from_public_bytes(theirECPubBytes)
             sharedSecret = ecPriv.exchange(theirECPub)
-        else:
-            raise UnsupportedAlgorithm(
-                "Cannot generate elliptic curve shared secret for {!r}".format(
-                    self.kexAlg
-                )
-            )
+            return _mpFromBytes(sharedSecret)
 
-        return _mpFromBytes(sharedSecret)
+        # This is never reached since we fail earlier since there will be
+        # no match between the server and the client.
+        raise UnsupportedAlgorithm(  # pragma: no cover
+            "Cannot generate elliptic curve shared secret for {}".format(kexAlg)
+        )
 
 
 class SSHServerTransport(SSHTransportBase):
@@ -1455,21 +1469,18 @@ class SSHServerTransport(SSHTransportBase):
     isClient = False
     ignoreNextPacket = 0
 
-    def _getHostKeys(self, keyAlg: bytes) -> tuple[keys.Key, keys.Key]:
+    def _getHostKey(self, keyAlg: bytes) -> keys.Key:
         """
-        Get the public and private host keys corresponding to the given
-        public key signature algorithm.
+        Get private host keys corresponding to the given public key signature algorithm.
 
-        The factory stores public and private host keys by their key format,
+        The factory stores private host keys by their SSH key format,
         which is not quite the same as the key signature algorithm: for
         example, an ssh-rsa key can sign using any of the ssh-rsa,
         rsa-sha2-256, or rsa-sha2-512 algorithms.
 
-        @type keyAlg: L{bytes}
         @param keyAlg: A public key signature algorithm name.
 
-        @rtype: 2-L{tuple} of L{keys.Key}
-        @return: The public and private host keys.
+        @return: The private host key.
 
         @raises KeyError: if the factory does not have both a public and a
         private host key for this signature algorithm.
@@ -1478,7 +1489,7 @@ class SSHServerTransport(SSHTransportBase):
             keyFormat = b"ssh-rsa"
         else:
             keyFormat = keyAlg
-        return self.factory.publicKeys[keyFormat], self.factory.privateKeys[keyFormat]
+        return self.factory.privateKeys[keyFormat]
 
     def ssh_KEXINIT(self, packet: bytes) -> None:
         """
@@ -1525,7 +1536,8 @@ class SSHServerTransport(SSHTransportBase):
         pktPub, packet = getNS(packet)
 
         # Get the host's public and private keys
-        pubHostKey, privHostKey = self._getHostKeys(self.keyAlg)
+        privHostKey = self._getHostKey(self.keyAlg)
+        pubHostKeyBlob = privHostKey.public().blob()
 
         # Generate the private key
         ecPriv = self._generateECPrivateKey()
@@ -1543,7 +1555,7 @@ class SSHServerTransport(SSHTransportBase):
         h.update(NS(self.ourVersionString))
         h.update(NS(self.otherKexInitPayload))
         h.update(NS(self.ourKexInitPayload))
-        h.update(NS(pubHostKey.blob()))
+        h.update(NS(pubHostKeyBlob))
         h.update(NS(pktPub))
         h.update(NS(encPub))
         h.update(sharedSecret)
@@ -1551,7 +1563,7 @@ class SSHServerTransport(SSHTransportBase):
 
         self.sendPacket(
             MSG_KEXDH_REPLY,
-            NS(pubHostKey.blob())
+            NS(pubHostKeyBlob)
             + NS(encPub)
             + NS(privHostKey.sign(exchangeHash, signatureType=self.keyAlg)),
         )
@@ -1576,6 +1588,9 @@ class SSHServerTransport(SSHTransportBase):
 
         kex = _kex.getPQHybridKex(self.kexAlg)
 
+        # Make sure we received the expected data length.
+        # In theory, the low-level code should fail anyway if keys are of
+        # different size, but it helps to have an explicit error.
         if len(cInit) != kex.c_pk1_length + kex.c_pk2_length:
             self.sendDisconnect(DISCONNECT_KEY_EXCHANGE_FAILED, "Invalid C_INIT length")
             return
@@ -1583,7 +1598,8 @@ class SSHServerTransport(SSHTransportBase):
         c_pk1 = cInit[kex.c_pk2_length :]
         c_pk2 = cInit[: kex.c_pk2_length]
 
-        pubHostKey, privHostKey = self._getHostKeys(self.keyAlg)
+        privHostKey = self._getHostKey(self.keyAlg)
+        pubHostKeyBlob = privHostKey.public().blob()
 
         # Calculate K_CL (X25519 shared secret)
         ourKey = x25519.X25519PrivateKey.generate()
@@ -1625,7 +1641,7 @@ class SSHServerTransport(SSHTransportBase):
         h.update(NS(self.ourVersionString))
         h.update(NS(self.otherKexInitPayload))
         h.update(NS(self.ourKexInitPayload))
-        h.update(NS(pubHostKey.blob()))
+        h.update(NS(pubHostKeyBlob))
         h.update(NS(cInit))
         h.update(NS(sReply))
         h.update(sharedSecret)
@@ -1637,7 +1653,7 @@ class SSHServerTransport(SSHTransportBase):
         # string   the signature on the exchange hash
         self.sendPacket(
             OVERLAP_MSG_KEX_HYBRID_REPLY,
-            NS(pubHostKey.blob())
+            NS(pubHostKeyBlob)
             + NS(sReply)
             + NS(privHostKey.sign(exchangeHash, signatureType=self.keyAlg)),
         )
@@ -1662,8 +1678,10 @@ class SSHServerTransport(SSHTransportBase):
         @type packet: L{bytes}
         @param packet: The message data.
         """
-        clientDHpublicKey, foo = getMP(packet)
-        pubHostKey, privHostKey = self._getHostKeys(self.keyAlg)
+        clientDHpublicKey, _ = getMP(packet)
+        privHostKey = self._getHostKey(self.keyAlg)
+        pubHostKeyBlob = privHostKey.public().blob()
+
         self.g, self.p = _kex.getDHGeneratorAndPrime(self.kexAlg)
         self._startEphemeralDH()
         sharedSecret = self._finishEphemeralDH(clientDHpublicKey)
@@ -1672,14 +1690,14 @@ class SSHServerTransport(SSHTransportBase):
         h.update(NS(self.ourVersionString))
         h.update(NS(self.otherKexInitPayload))
         h.update(NS(self.ourKexInitPayload))
-        h.update(NS(pubHostKey.blob()))
+        h.update(NS(pubHostKeyBlob))
         h.update(MP(clientDHpublicKey))
         h.update(self.dhSecretKeyPublicMP)
         h.update(sharedSecret)
         exchangeHash = h.digest()
         self.sendPacket(
             MSG_KEXDH_REPLY,
-            NS(pubHostKey.blob())
+            NS(pubHostKeyBlob)
             + self.dhSecretKeyPublicMP
             + NS(privHostKey.sign(exchangeHash, signatureType=self.keyAlg)),
         )
@@ -1708,21 +1726,27 @@ class SSHServerTransport(SSHTransportBase):
             self.ignoreNextPacket = 0
             return
 
+        if self.kexAlg is None:
+            raise ConchError("Key exchange algorithm not set")
+
         # KEXDH_INIT, KEX_ECDH_INIT, and KEX_DH_GEX_REQUEST_OLD
         # have the same value, so use another cue
         # to decide what kind of message the peer sent us.
         if _kex.isFixedGroup(self.kexAlg):
             return self._ssh_KEXDH_INIT(packet)
-        elif _kex.isEllipticCurve(self.kexAlg):
+
+        if _kex.isEllipticCurve(self.kexAlg):
             return self._ssh_KEX_ECDH_INIT(packet)
-        elif _kex.isPQHybrid(self.kexAlg):
+
+        if _kex.isPQHybrid(self.kexAlg):
             return self._ssh_KEX_HYBRID_INIT(packet)
-        else:
-            self.dhGexRequest = packet
-            ideal = struct.unpack(">L", packet)[0]
-            self.g, self.p = self.factory.getDHPrime(ideal)
-            self._startEphemeralDH()
-            self.sendPacket(MSG_KEX_DH_GEX_GROUP, MP(self.p) + MP(self.g))
+
+        # We are left with the old DH with a variable group.
+        self.dhGexRequest = packet
+        ideal = struct.unpack(">L", packet)[0]
+        self.g, self.p = self.factory.getDHPrime(ideal)
+        self._startEphemeralDH()
+        self.sendPacket(MSG_KEX_DH_GEX_GROUP, MP(self.p) + MP(self.g))
 
     def ssh_KEX_DH_GEX_REQUEST(self, packet: bytes) -> None:
         """
@@ -1761,8 +1785,9 @@ class SSHServerTransport(SSHTransportBase):
         @type packet: L{bytes}
         @param packet: The message data.
         """
-        clientDHpublicKey, foo = getMP(packet)
-        pubHostKey, privHostKey = self._getHostKeys(self.keyAlg)
+        clientDHpublicKey, _ = getMP(packet)
+        privHostKey = self._getHostKey(self.keyAlg)
+        pubHostKeyBlob = privHostKey.public().blob()
         # TODO: we should also look at the value they send to us and reject
         # insecure values of f (if g==2 and f has a single '1' bit while the
         # rest are '0's, then they must have used a small y also).
@@ -1776,7 +1801,7 @@ class SSHServerTransport(SSHTransportBase):
         h.update(NS(self.ourVersionString))
         h.update(NS(self.otherKexInitPayload))
         h.update(NS(self.ourKexInitPayload))
-        h.update(NS(pubHostKey.blob()))
+        h.update(NS(pubHostKeyBlob))
         h.update(self.dhGexRequest)
         h.update(MP(self.p))
         h.update(MP(self.g))
@@ -1786,7 +1811,7 @@ class SSHServerTransport(SSHTransportBase):
         exchangeHash = h.digest()
         self.sendPacket(
             MSG_KEX_DH_GEX_REPLY,
-            NS(pubHostKey.blob())
+            NS(pubHostKeyBlob)
             + self.dhSecretKeyPublicMP
             + NS(privHostKey.sign(exchangeHash, signatureType=self.keyAlg)),
         )
@@ -1879,14 +1904,6 @@ class SSHClientTransport(SSHTransportBase):
     """
 
     isClient = True
-
-    # FIXME https://github.com/twisted/twisted/issues/12624
-    # The client does not yet implement PQ/T Hybrid key exchange, so filter
-    # those algorithms out to prevent negotiating an unsupported method.
-    supportedKeyExchanges = [
-        kex for kex in _kex.getSupportedKeyExchanges() if not _kex.isPQHybrid(kex)
-    ]
-
     # Recommended minimal and maximal values from RFC 4419, 3.
     _dhMinimalGroupSize = 1024
     _dhMaximalGroupSize = 8192
@@ -1921,34 +1938,45 @@ class SSHClientTransport(SSHTransportBase):
             # Connection was disconnected while doing base processing.
             # Maybe no common protocols were agreed.
             return
-        # Are we using ECDH?
-        if _kex.isEllipticCurve(self.kexAlg):
-            # Generate the keys
-            self.ecPriv = self._generateECPrivateKey()
-            self.ecPub = self.ecPriv.public_key()
 
-            # DH_GEX_REQUEST_OLD is the same number we need.
-            self.sendPacket(
-                MSG_KEX_DH_GEX_REQUEST_OLD, NS(self._encodeECPublicKey(self.ecPub))
-            )
-        elif _kex.isFixedGroup(self.kexAlg):
+        if _kex.isEllipticCurve(self.kexAlg):
+            self._ssh_KEXINIT_ECDH_REPLY()
+            return
+
+        if _kex.isPQHybrid(self.kexAlg):
+            self._ssh_KEXINIT_PQHYBRID_REPLY()
+            return
+
+        if _kex.isFixedGroup(self.kexAlg):
             # We agreed on a fixed group key exchange algorithm.
             self.g, self.p = _kex.getDHGeneratorAndPrime(self.kexAlg)
             self._startEphemeralDH()
             self.sendPacket(MSG_KEXDH_INIT, self.dhSecretKeyPublicMP)
-        else:
-            # We agreed on a dynamic group. Tell the server what range of
-            # group sizes we accept, and what size we prefer; the server
-            # will then select a group.
-            self.sendPacket(
-                MSG_KEX_DH_GEX_REQUEST,
-                struct.pack(
-                    "!LLL",
-                    self._dhMinimalGroupSize,
-                    self._dhPreferredGroupSize,
-                    self._dhMaximalGroupSize,
-                ),
-            )
+            return
+
+        # We agreed on a dynamic group. Tell the server what range of
+        # group sizes we accept, and what size we prefer; the server
+        # will then select a group.
+        self.sendPacket(
+            MSG_KEX_DH_GEX_REQUEST,
+            struct.pack(
+                "!LLL",
+                self._dhMinimalGroupSize,
+                self._dhPreferredGroupSize,
+                self._dhMaximalGroupSize,
+            ),
+        )
+
+    def _ssh_KEXINIT_ECDH_REPLY(self) -> None:
+        """
+        Send the response to KEXINIT asking for an ECDH key exchange.
+        """
+        self.ecPriv = self._generateECPrivateKey()
+        self.ecPub = self.ecPriv.public_key()
+        # DH_GEX_REQUEST_OLD is the same number we need.
+        self.sendPacket(
+            MSG_KEX_DH_GEX_REQUEST_OLD, NS(self._encodeECPublicKey(self.ecPub))
+        )
 
     def _ssh_KEX_ECDH_REPLY(self, packet):
         """
@@ -1973,7 +2001,7 @@ class SSHClientTransport(SSHTransportBase):
         @return: A deferred firing when key exchange is complete.
         """
 
-        def _continue_KEX_ECDH_REPLY(ignored, hostKey, pubKey, signature):
+        def _continue_KEX_ECDH_REPLY(hostKey, pubKey, signature):
             # Save off the host public key.
             theirECHost = hostKey
 
@@ -1990,32 +2018,127 @@ class SSHClientTransport(SSHTransportBase):
             h.update(sharedSecret)
 
             exchangeHash = h.digest()
+            return exchangeHash, sharedSecret
 
-            if not keys.Key.fromString(theirECHost).verify(signature, exchangeHash):
-                self.sendDisconnect(DISCONNECT_KEY_EXCHANGE_FAILED, b"bad signature")
-            else:
-                self._keySetup(sharedSecret, exchangeHash)
+        return self._continueAfterHostKeyVerification(packet, _continue_KEX_ECDH_REPLY)
 
+    def _ssh_KEXINIT_PQHYBRID_REPLY(self) -> None:
+        """
+        Send the response to KEXINIT asking for a PQ hybrid key exchange.
+
+        For now we only support mlkem768x25519.
+
+        Response payload::
+            string C_INIT (C_PK2 concatenated with C_PK1)
+
+        C_PK1 represents a traditional (i.e., ECDH) key exchange public key.
+        C_PK2 represents the 'pk' output of the corresponding post-quantum KEM's
+        'KeyGen' at the client.
+
+        See U{https://www.ietf.org/archive/id/draft-ietf-sshm-mlkem-hybrid-kex-10.html}
+        """
+        self.ecPriv = self._generateECPrivateKey()
+        self.ecPub = self.ecPriv.public_key()
+        c_pk1 = self._encodeECPublicKey(self.ecPub)
+
+        self._kemPriv = mlkem.MLKEM768PrivateKey.generate()
+        c_pk2 = self._kemPriv.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+
+        # This is the order from the RFC.
+        self._cInit = c_pk2 + c_pk1
+        self.sendPacket(MSG_KEX_DH_GEX_REQUEST_OLD, NS(self._cInit))
+
+    def _ssh_KEX_HYBRID_REPLY(self, packet: bytes) -> defer.Deferred[bool]:
+        """
+        Called to handle a reply from the server _ssh_KEX_HYBRID_INIT
+
+        Response payload::
+            byte     SSH_MSG_KEX_HYBRID_REPLY
+            string   K_S, server's public host key
+            string   S_REPLY
+            string   the signature on the exchange hash
+
+        S_REPLY is contatenated as CIPHERTEXT || SERVER_PUBLIC_BLOB
+
+        We verify the host key and continue if it passes verificiation.
+        Otherwise raise an exception and return.
+
+        @param packet: The message data.
+
+        @return: A deferred firing when key exchange is complete.
+        """
+
+        def _continue_KEX_HYBRID_REPLY(sHostKey, sReply, signature):
+            kex = _kex.getPQHybridKex(self.kexAlg)
+            hashProcessor = kex.hashProcessor
+
+            ciperText = sReply[: kex.s_pk2_length]
+            serverPublicBlob = sReply[kex.s_pk2_length :]
+
+            # K = HASH(K_PQ || K_CL)
+            # K is the shared secret.
+            primitiveSharedSecret = self._kemPriv.decapsulate(ciperText)
+            # This raises ValueError if this is not 32 bytes.
+            peerECKey = x25519.X25519PublicKey.from_public_bytes(serverPublicBlob)
+            traditionalExchange = self.ecPriv.exchange(peerECKey)
+            sharedSecret = NS(
+                hashProcessor(primitiveSharedSecret + traditionalExchange).digest()
+            )
+
+            h = _kex.getHashProcessor(self.kexAlg)()
+
+            h.update(NS(self.ourVersionString))
+            h.update(NS(self.otherVersionString))
+            h.update(NS(self.ourKexInitPayload))
+            h.update(NS(self.otherKexInitPayload))
+            h.update(NS(sHostKey))
+
+            h.update(NS(self._cInit))
+            h.update(NS(sReply))
+            h.update(sharedSecret)
+
+            exchangeHash = h.digest()
+            return exchangeHash, sharedSecret
+
+        return self._continueAfterHostKeyVerification(
+            packet, _continue_KEX_HYBRID_REPLY
+        )
+
+    @defer.inlineCallbacks
+    def _continueAfterHostKeyVerification(
+        self,
+        packet: bytes,
+        callback: Callable[[bytes, bytes, bytes], tuple[bytes, bytes]],
+    ) -> Generator[Any, Any, Any]:
+        """
+        In ECDH and hybrid key exchanges, deserialize the host key received from the server, and verify it.
+        """
         # Get the host public key,
         # the raw ECDH public key bytes and the signature
         hostKey, pubKey, signature, packet = getNS(packet, 3)
 
-        # Easier to comment this out for now than to update all of the tests.
-        # fingerprint = nativeString(base64.b64encode(
-        #        sha256(hostKey).digest()))
-
-        fingerprint = b":".join(
-            [binascii.hexlify(ch) for ch in iterbytes(md5(hostKey).digest())]
-        )
-        d = self.verifyHostKey(hostKey, fingerprint)
-        d.addCallback(_continue_KEX_ECDH_REPLY, hostKey, pubKey, signature)
-        d.addErrback(
-            lambda unused: self.sendDisconnect(
+        try:
+            yield self._verifyServerHostKey(hostKey)
+        except Exception:
+            # The verifyHostKey interface does not require a specific exception type.
+            # We don't want to send too much details to the peer.
+            # We don't add extra logs here, since we assume that each C{verifyHostKey} implementation will handle its own logging.
+            # But we disclose which kex was negotiated.
+            self.sendDisconnect(
                 DISCONNECT_HOST_KEY_NOT_VERIFIABLE,
-                f"bad host key [ecdh] {unused}".encode(),
+                f"bad host key [{self.kexAlg}]".encode(),
             )
-        )
-        return d
+            return
+
+        exchangeHash, sharedSecret = callback(hostKey, pubKey, signature)
+
+        if not keys.Key.fromString(hostKey).verify(signature, exchangeHash):
+            self.sendDisconnect(DISCONNECT_KEY_EXCHANGE_FAILED, b"bad signature")
+            return
+
+        self._keySetup(sharedSecret, exchangeHash)
 
     def _ssh_KEXDH_REPLY(self, packet):
         """
@@ -2043,10 +2166,7 @@ class SSHClientTransport(SSHTransportBase):
         pubKey, packet = getNS(packet)
         f, packet = getMP(packet)
         signature, packet = getNS(packet)
-        fingerprint = b":".join(
-            [binascii.hexlify(ch) for ch in iterbytes(md5(pubKey).digest())]
-        )
-        d = self.verifyHostKey(pubKey, fingerprint)
+        d = self._verifyServerHostKey(pubKey)
         d.addCallback(self._continueKEXDH_REPLY, pubKey, f, signature)
         d.addErrback(
             lambda unused: self.sendDisconnect(
@@ -2057,28 +2177,33 @@ class SSHClientTransport(SSHTransportBase):
 
     def ssh_KEX_DH_GEX_GROUP(self, packet):
         """
-        This handles different messages which share an integer value.
+        This handles different messages which share an integer value (31).
 
         If the key exchange does not have a fixed prime/generator group,
         we generate a Diffie-Hellman public key and send it in a
         MSG_KEX_DH_GEX_INIT message.
 
-        Payload::
-            string g (group generator)
-            string p (group prime)
+        It also handles SSH_MSG_KEX_HYBRID_REPLY.
 
         @type packet: L{bytes}
         @param packet: The message data.
         """
         if _kex.isFixedGroup(self.kexAlg):
             return self._ssh_KEXDH_REPLY(packet)
-        elif _kex.isEllipticCurve(self.kexAlg):
+
+        if _kex.isEllipticCurve(self.kexAlg):
             return self._ssh_KEX_ECDH_REPLY(packet)
-        else:
-            self.p, rest = getMP(packet)
-            self.g, rest = getMP(rest)
-            self._startEphemeralDH()
-            self.sendPacket(MSG_KEX_DH_GEX_INIT, self.dhSecretKeyPublicMP)
+
+        if _kex.isPQHybrid(self.kexAlg):
+            return self._ssh_KEX_HYBRID_REPLY(packet)
+
+        # We have a variable DH group exchange with payload:
+        # string g (group generator)
+        # string p (group prime)
+        self.p, rest = getMP(packet)
+        self.g, rest = getMP(rest)
+        self._startEphemeralDH()
+        self.sendPacket(MSG_KEX_DH_GEX_INIT, self.dhSecretKeyPublicMP)
 
     def _continueKEXDH_REPLY(self, ignored, pubKey, f, signature):
         """
@@ -2128,10 +2253,7 @@ class SSHClientTransport(SSHTransportBase):
         pubKey, packet = getNS(packet)
         f, packet = getMP(packet)
         signature, packet = getNS(packet)
-        fingerprint = b":".join(
-            [binascii.hexlify(c) for c in iterbytes(md5(pubKey).digest())]
-        )
-        d = self.verifyHostKey(pubKey, fingerprint)
+        d = self._verifyServerHostKey(pubKey)
         d.addCallback(self._continueGEX_REPLY, pubKey, f, signature)
         d.addErrback(
             lambda unused: self.sendDisconnect(
@@ -2238,9 +2360,21 @@ class SSHClientTransport(SSHTransportBase):
         self.sendPacket(MSG_SERVICE_REQUEST, NS(instance.name))
         self.instance = instance
 
-    # Client methods
+    def _verifyServerHostKey(self, hostKey: bytes) -> defer.Deferred[bool]:
+        """
+        Reject a composite key type mismatch before asking L{verifyHostKey}
+        whether to trust the server's key.
+        """
+        if not _mldsa.matchesKeyType(self.keyAlg, hostKey):
+            return defer.fail(
+                keys.BadKeyError("host key does not match negotiated algorithm")
+            )
+        fingerprint = b":".join(
+            binascii.hexlify(ch) for ch in iterbytes(md5(hostKey).digest())
+        )
+        return self.verifyHostKey(hostKey, fingerprint)
 
-    def verifyHostKey(self, hostKey, fingerprint):
+    def verifyHostKey(self, hostKey: bytes, fingerprint: bytes) -> defer.Deferred[bool]:
         """
         Returns a Deferred that gets a callback if it is a valid key, or
         an errback if not.

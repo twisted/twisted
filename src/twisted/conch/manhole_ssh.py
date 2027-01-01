@@ -12,7 +12,7 @@ from zope.interface import implementer
 
 from twisted.conch import avatar, error as econch, interfaces as iconch
 from twisted.conch.insults import insults
-from twisted.conch.ssh import factory, session
+from twisted.conch.ssh import factory, keys, session
 from twisted.python import components
 
 
@@ -139,8 +139,7 @@ class TerminalRealm:
 
 
 class ConchFactory(factory.SSHFactory):
-    publicKeys: dict[bytes, bytes] = {}
-    privateKeys: dict[bytes, bytes] = {}
+    privateKeys: dict[bytes, keys.Key] = {}
 
     def __init__(self, portal):
         self.portal = portal

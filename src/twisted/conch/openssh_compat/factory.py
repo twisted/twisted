@@ -13,7 +13,7 @@ import errno
 import os
 
 from twisted.conch.openssh_compat import primes
-from twisted.conch.ssh import common, factory, keys
+from twisted.conch.ssh import factory, keys
 from twisted.python.util import runAsEffectiveUser
 
 
@@ -21,25 +21,6 @@ class OpenSSHFactory(factory.SSHFactory):
     dataRoot = "/usr/local/etc"
     # For openbsd which puts moduli in a different directory from keys.
     moduliRoot = "/usr/local/etc"
-
-    def getPublicKeys(self):
-        """
-        Return the server public keys.
-        """
-        ks = {}
-        for filename in os.listdir(self.dataRoot):
-            if filename[:9] == "ssh_host_" and filename[-8:] == "_key.pub":
-                try:
-                    k = keys.Key.fromFile(os.path.join(self.dataRoot, filename))
-                    t = common.getNS(k.blob())[0]
-                    ks[t] = k
-                except Exception as e:
-                    self._log.error(
-                        "bad public key file {filename}: {error}",
-                        filename=filename,
-                        error=e,
-                    )
-        return ks
 
     def getPrivateKeys(self):
         """

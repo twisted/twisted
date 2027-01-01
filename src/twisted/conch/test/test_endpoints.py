@@ -66,7 +66,6 @@ if requireModule("cryptography"):
         privateDSA_openssh,
         privateRSA_openssh,
         privateRSA_openssh_encrypted_aes,
-        publicRSA_openssh,
     )
 else:
     skip = "can't run w/o cryptography"
@@ -204,10 +203,6 @@ class FakeClockSSHUserAuthServer(SSHUserAuthServer):
 
 
 class CommandFactory(SSHFactory):
-    @property
-    def publicKeys(self):
-        return {b"ssh-rsa": Key.fromString(data=publicRSA_openssh)}
-
     @property
     def privateKeys(self):
         return {b"ssh-rsa": Key.fromString(data=privateRSA_openssh)}
@@ -713,9 +708,10 @@ class NewConnectionTests(TestCase, SSHCommandClientEndpointTestsMixin):
         # Make the server's host key available to be verified by the client.
         self.hostKeyPath = FilePath(self.mktemp())
         self.knownHosts = KnownHostsFile(self.hostKeyPath)
-        self.knownHosts.addHostKey(self.hostname, self.factory.publicKeys[b"ssh-rsa"])
+        serverHostKey = self.factory.privateKeys[b"ssh-rsa"]
+        self.knownHosts.addHostKey(self.hostname, serverHostKey.public())
         self.knownHosts.addHostKey(
-            networkString(self.serverAddress.host), self.factory.publicKeys[b"ssh-rsa"]
+            networkString(self.serverAddress.host), serverHostKey.public()
         )
         self.knownHosts.save()
 
@@ -1320,9 +1316,10 @@ class ExistingConnectionTests(TestCase, SSHCommandClientEndpointTestsMixin):
         SSHCommandClientEndpointTestsMixin.setUp(self)
 
         knownHosts = KnownHostsFile(FilePath(self.mktemp()))
-        knownHosts.addHostKey(self.hostname, self.factory.publicKeys[b"ssh-rsa"])
+        serverHostKey = self.factory.privateKeys[b"ssh-rsa"]
+        knownHosts.addHostKey(self.hostname, serverHostKey.public())
         knownHosts.addHostKey(
-            networkString(self.serverAddress.host), self.factory.publicKeys[b"ssh-rsa"]
+            networkString(self.serverAddress.host), serverHostKey.public()
         )
 
         self.endpoint = SSHCommandClientEndpoint.newConnection(
@@ -1514,7 +1511,7 @@ class NewConnectionHelperTests(TestCase):
         L{KnownHostsFile} created by L{_NewConnectionHelper} when none is
         supplied to it.
         """
-        key = CommandFactory().publicKeys[b"ssh-rsa"]
+        key = CommandFactory().privateKeys[b"ssh-rsa"].public()
         path = FilePath(self.mktemp())
         knownHosts = KnownHostsFile(path)
         knownHosts.addHostKey(b"127.0.0.1", key)

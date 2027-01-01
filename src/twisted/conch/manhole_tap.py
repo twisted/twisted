@@ -171,7 +171,6 @@ def makeService(options):
         keyLocation = filepath.FilePath(keyDir).child(options["sshKeyName"])
 
         sshKey = keys._getPersistentRSAKey(keyLocation, int(options["sshKeySize"]))
-        sshFactory.publicKeys[b"ssh-rsa"] = sshKey
         sshFactory.privateKeys[b"ssh-rsa"] = sshKey
 
         sshService = strports.service(options["sshPort"], sshFactory)

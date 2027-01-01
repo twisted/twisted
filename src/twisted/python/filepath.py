@@ -68,7 +68,7 @@ from twisted.python.win32 import (
     O_BINARY,
 )
 
-if sys.version_info <= (3, 12):
+if sys.version_info < (3, 13):
     from pathlib import PureWindowsPath
 
 # Please keep this as light as possible on other Twisted imports; many, many
