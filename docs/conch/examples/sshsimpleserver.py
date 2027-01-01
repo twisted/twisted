@@ -46,13 +46,14 @@ $ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
 $ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
 """
 
-# Path to RSA SSH keys used by the server.
-SERVER_RSA_PRIVATE = "ssh-keys/ssh_host_rsa_key"
-SERVER_RSA_PUBLIC = "ssh-keys/ssh_host_rsa_key.pub"
 
-# Path to RSA SSH keys accepted by the server.
-CLIENT_RSA_PUBLIC = "ssh-keys/client_rsa.pub"
+if len(sys.argv) < 3:
+    print("Usage: sshsimpleserver.py PORT SERVER_HOST_KEY [CLIENT_PUBLIC_KEY]")
+    sys.exit(1)
 
+PORT = int(sys.argv[1])
+SERVER_HOST_KEY = sys.argv[2]
+CLIENT_PUBLIC_KEY = sys.argv[3] if len(sys.argv) > 3 else None
 
 # Pre-computed big prime numbers used in Diffie-Hellman Group Exchange as
 # described in RFC4419.
@@ -258,27 +259,21 @@ class ExampleFactory(factory.SSHFactory):
     }
 
     def __init__(self):
-        passwdDB = InMemoryUsernamePasswordDatabaseDontUse(user="password")
-        sshDB = SSHPublicKeyChecker(
-            InMemorySSHKeyDB({b"user": [keys.Key.fromFile(CLIENT_RSA_PUBLIC)]})
-        )
-        self.portal = portal.Portal(ExampleRealm(), [passwdDB, sshDB])
-
-    # Server's host keys.
-    # To simplify the example this server is defined only with a host key of
-    # type RSA.
-
-    def getPublicKeys(self):
-        """
-        See: L{factory.SSHFactory}
-        """
-        return {b"ssh-rsa": keys.Key.fromFile(SERVER_RSA_PUBLIC)}
+        authMethods = [InMemoryUsernamePasswordDatabaseDontUse(user="password")]
+        if CLIENT_PUBLIC_KEY:
+            authMethods.append(
+                SSHPublicKeyChecker(
+                    InMemorySSHKeyDB({b"user": [keys.Key.fromFile(CLIENT_PUBLIC_KEY)]})
+                )
+            )
+        self.portal = portal.Portal(ExampleRealm(), authMethods)
 
     def getPrivateKeys(self):
         """
         See: L{factory.SSHFactory}
         """
-        return {b"ssh-rsa": keys.Key.fromFile(SERVER_RSA_PRIVATE)}
+        hostKey = keys.Key.fromFile(SERVER_HOST_KEY)
+        return {hostKey.sshType(): hostKey}
 
     def getPrimes(self):
         """
@@ -288,5 +283,5 @@ class ExampleFactory(factory.SSHFactory):
 
 
 if __name__ == "__main__":
-    reactor.listenTCP(5022, ExampleFactory())
+    reactor.listenTCP(PORT, ExampleFactory())
     reactor.run()

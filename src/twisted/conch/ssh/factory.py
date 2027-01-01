@@ -13,7 +13,7 @@ from itertools import chain
 from typing import Any
 
 from twisted.conch import error
-from twisted.conch.ssh import _kex, connection, transport, userauth
+from twisted.conch.ssh import _kex, connection, keys, transport, userauth
 from twisted.internet import protocol
 from twisted.internet.interfaces import IAddress
 from twisted.logger import Logger
@@ -28,8 +28,15 @@ from twisted.logger import Logger
 class SSHFactory(protocol.Factory[Any]):
     """
     A Factory for SSH servers.
+
+    The C{privateKeys} and C{primes} instance members should not be set at init time.
+    They are set when the factory starts via the helper methods L{getPrivateKeys} and L{getPrimes}.
+
+    @ivar privateKeys: A dictionary mapping SSH key types to private key objects.
+    @ivar primes: A dictionary mapping number of bits to lists of (generator, prime)
     """
 
+    privateKeys: dict[bytes, keys.Key]
     primes: dict[int, list[tuple[int, int]]] | None
 
     _log = Logger()
@@ -44,11 +51,9 @@ class SSHFactory(protocol.Factory[Any]):
         """
         Check for public and private keys.
         """
-        if not hasattr(self, "publicKeys"):
-            self.publicKeys = self.getPublicKeys()
         if not hasattr(self, "privateKeys"):
             self.privateKeys = self.getPrivateKeys()
-        if not self.publicKeys or not self.privateKeys:
+        if not self.privateKeys:
             raise error.ConchError("no host keys, failing")
         if not hasattr(self, "primes"):
             self.primes = self.getPrimes()
@@ -82,21 +87,13 @@ class SSHFactory(protocol.Factory[Any]):
             ]
         return t
 
-    def getPublicKeys(self):
-        """
-        Called when the factory is started to get the public portions of the
-        servers host keys.  Returns a dictionary mapping SSH key types to
-        public key strings.
-
-        @rtype: L{dict}
-        """
-        raise NotImplementedError("getPublicKeys unimplemented")
-
     def getPrivateKeys(self):
         """
-        Called when the factory is started to get the  private portions of the
+        Called when the factory is started to get the private portions of the
         servers host keys.  Returns a dictionary mapping SSH key types to
         L{twisted.conch.ssh.keys.Key} objects.
+
+        NOTE: This is not called when the factory already has private keys set.
 
         @rtype: L{dict}
         """
@@ -107,6 +104,8 @@ class SSHFactory(protocol.Factory[Any]):
         Called when the factory is started to get Diffie-Hellman generators and
         primes to use.  Returns a dictionary mapping number of bits to lists of
         tuple of (generator, prime).
+
+        NOTE: This is not called when the factory already has primes set.
         """
 
     def getDHPrime(self, bits: int) -> tuple[int, int]:

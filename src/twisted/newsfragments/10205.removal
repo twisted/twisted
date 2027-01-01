@@ -1,0 +1,1 @@
+twisted.conch.ssh.factory.getPublicKeys() and twisted.conch.ssh.factory.publicKeys are no longer used. The public keys are extracted from the private keys.

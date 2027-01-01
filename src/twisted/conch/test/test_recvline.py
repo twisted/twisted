@@ -508,7 +508,6 @@ class _SSHMixin(_BaseMixin):
         sshKey = keys._getPersistentRSAKey(
             filepath.FilePath(self.mktemp()), keySize=1024
         )
-        sshFactory.publicKeys[b"ssh-rsa"] = sshKey
         sshFactory.privateKeys[b"ssh-rsa"] = sshKey
 
         sshFactory.serverProtocol = self.serverProtocol
