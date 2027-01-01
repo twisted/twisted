@@ -1,3 +1,4 @@
+# -*- test-case-name: twisted.conch.test.test_factory -*-
 # Copyright (c) Twisted Matrix Laboratories.
 # See LICENSE for details.
 
@@ -20,7 +21,7 @@ from twisted.logger import Logger
 
 # Note: type hint here is slightly wonky. Possibly a mypy bug? We ought to be
 # able to say SSHServerTransport here, but it doesn't conform to
-# _ProtoWithFactory. When we try to investigaate why, its factory attribute
+# _ProtoWithFactory. When we try to investigate why, its factory attribute
 # doesn't supply Factory[SSHServerTransport]. But then when we try to figure
 # out its factory attribute, we're back here again...
 
@@ -87,15 +88,13 @@ class SSHFactory(protocol.Factory[Any]):
             ]
         return t
 
-    def getPrivateKeys(self):
+    def getPrivateKeys(self) -> dict[bytes, keys.Key]:
         """
         Called when the factory is started to get the private portions of the
         servers host keys.  Returns a dictionary mapping SSH key types to
         L{twisted.conch.ssh.keys.Key} objects.
 
         NOTE: This is not called when the factory already has private keys set.
-
-        @rtype: L{dict}
         """
         raise NotImplementedError("getPrivateKeys unimplemented")
 
