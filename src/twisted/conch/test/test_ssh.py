@@ -15,7 +15,7 @@ from twisted.conch.test.keydata import (
     publicRSA_openssh,
 )
 from twisted.conch.test.loopback import LoopbackRelay
-from twisted.cred import portal
+from twisted.cred import credentials, portal, strcred
 from twisted.cred.error import UnauthorizedLogin
 from twisted.internet import defer, protocol, reactor
 from twisted.internet.error import ProcessTerminated
@@ -1003,3 +1003,23 @@ class MPTests(unittest.TestCase):
         it should raise a L{struct.error}.
         """
         self.assertRaises(struct.error, self.getMP, b"\x02\x00")
+
+
+class SSHCheckerTests(unittest.TestCase):
+    """
+    Tests for the C{--auth=sshkey:...} checker.  The majority of the
+    tests for the ssh public key database checker are in
+    L{twisted.conch.test.test_checkers.SSHPublicKeyCheckerTestCase}.
+    """
+
+    if not cryptography:
+        skip = "can't run without cryptography"
+
+    def test_isChecker(self):
+        """
+        Verifies that strcred.makeChecker('sshkey') returns an object
+        that implements the L{ICredentialsChecker} interface.
+        """
+        sshChecker = strcred.makeChecker("sshkey")
+        self.assertTrue(checkers.ICredentialsChecker.providedBy(sshChecker))
+        self.assertIn(credentials.ISSHPrivateKey, sshChecker.credentialInterfaces)

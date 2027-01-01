@@ -416,25 +416,6 @@ class FileDBCheckerTests(TestCase):
         self.assertIn(cred_file.invalidFileWarning, newOutput.getvalue())
 
 
-@skipIf(not pwd, "Required module not available: pwd")
-@skipIf(not requireModule("cryptography"), "cryptography is not available")
-class SSHCheckerTests(TestCase):
-    """
-    Tests for the C{--auth=sshkey:...} checker.  The majority of the
-    tests for the ssh public key database checker are in
-    L{twisted.conch.test.test_checkers.SSHPublicKeyCheckerTestCase}.
-    """
-
-    def test_isChecker(self):
-        """
-        Verifies that strcred.makeChecker('sshkey') returns an object
-        that implements the L{ICredentialsChecker} interface.
-        """
-        sshChecker = strcred.makeChecker("sshkey")
-        self.assertTrue(checkers.ICredentialsChecker.providedBy(sshChecker))
-        self.assertIn(credentials.ISSHPrivateKey, sshChecker.credentialInterfaces)
-
-
 class DummyOptions(usage.Options, strcred.AuthOptionMixin):
     """
     Simple options for testing L{strcred.AuthOptionMixin}.
