@@ -1,0 +1,1 @@
+twisted.web.twcgi.CGIScript.render will no longer raise an encoding TypeError when using a PATH_INFO (i.e. path segments after the CGI script's own path)

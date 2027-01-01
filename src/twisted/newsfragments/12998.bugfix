@@ -1,0 +1,1 @@
+twisted.logger's various log-emitting methods now require a LiteralString, since dynamically composing a log format statement is both useless (you should be using the logger's own formatting system) and dangerous (injected values may call functions, etc).

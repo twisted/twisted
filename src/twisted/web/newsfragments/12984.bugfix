@@ -1,0 +1,1 @@
+HTTP headers with an underscore in them will now be dropped for WSGI applications, following what other HTTP servers do to avoid spoofed headers since a ``foo_bar`` header can conflict with and overwrite a ``foo-bar`` header.  If you need to access such headers, they're still available on the Twisted request object.
