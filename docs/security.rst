@@ -37,7 +37,7 @@ or even outside of the Twisted application.
 We do want to fix DoS issues and implement measures to increase the attackers' cost.
 Handling them as security advisories and developing a fix under an embargo doesn't make much sense.
 
-For DoS issues, please report them to the Twisted GitHub Issues tracker and we will work on a fix via the public GitHub Pull Request process.
+For DoS issues, please report them to the `Twisted GitHub Issues tracker <https://github.com/twisted/twisted/issues/new?template=denial-of-service.md>`_ and we will work on a fix via the public GitHub Pull Request process.
 This will allow us to run the automated tests.
 
 Unauthenticated remote memory-exhaustion denial of service attacks should also be reported via GitHub Issues.
