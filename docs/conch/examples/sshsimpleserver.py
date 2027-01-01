@@ -1,7 +1,30 @@
 #!/usr/bin/env python
-
 # Copyright (c) Twisted Matrix Laboratories.
 # See LICENSE for details.
+"""
+Example of running on port 50022 a custom protocol as a shell session over an SSH channel.
+
+Warning! This implementation is here to help you understand how Conch SSH
+server works. You should not use this code in production.
+
+Re-using a private key is dangerous, generate one.
+
+For this example you can use:
+
+$ ckeygen -t rsa -f ssh-keys/ssh_host_rsa_key
+$ ckeygen -t rsa -f ssh-keys/client_rsa
+
+Re-using DH primes and having such a short primes list is dangerous, generate
+your own primes.
+
+
+# Clean the previous server key as we should now have a new one
+$ ssh-keygen -f ~/.ssh/known_hosts -R [localhost]:5022
+# Connect with password
+$ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
+# Connect with the SSH client key.
+$ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
+"""
 
 import sys
 
@@ -18,41 +41,14 @@ from twisted.python import components, log
 
 log.startLogging(sys.stderr)
 
-"""
-Example of running a custom protocol as a shell session over an SSH channel.
-
-Warning! This implementation is here to help you understand how Conch SSH
-server works. You should not use this code in production.
-
-Re-using a private key is dangerous, generate one.
-
-For this example you can use:
-
-$ ckeygen -t rsa -f ssh-keys/ssh_host_rsa_key
-$ ckeygen -t rsa -f ssh-keys/client_rsa
-
-Re-using DH primes and having such a short primes list is dangerous, generate
-your own primes.
-
-In this example the implemented SSH server identifies itself using an RSA host
-key and authenticates clients using username "user" and password "password" or
-using a SSH RSA key.
-
-# Clean the previous server key as we should now have a new one
-$ ssh-keygen -f ~/.ssh/known_hosts -R [localhost]:5022
-# Connect with password
-$ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
-# Connect with the SSH client key.
-$ ssh -p 5022 -i ssh-keys/client_rsa user@localhost
-"""
-
 
 if len(sys.argv) < 3:
-    print("Usage: sshsimpleserver.py PORT SERVER_HOST_KEY [CLIENT_PUBLIC_KEY]")
+    print("Usage: sshsimpleserver.py SERVER_HOST_KEY USER:PASSWORD [CLIENT_PUBLIC_KEY]")
     sys.exit(1)
 
-PORT = int(sys.argv[1])
-SERVER_HOST_KEY = sys.argv[2]
+SERVER_HOST_KEY = sys.argv[1]
+USER, PASSWORD = sys.argv[2].split(":")
+
 CLIENT_PUBLIC_KEY = sys.argv[3] if len(sys.argv) > 3 else None
 
 # Pre-computed big prime numbers used in Diffie-Hellman Group Exchange as
@@ -259,11 +255,14 @@ class ExampleFactory(factory.SSHFactory):
     }
 
     def __init__(self):
-        authMethods = [InMemoryUsernamePasswordDatabaseDontUse(user="password")]
+        users = {USER: PASSWORD.encode("ascii")}
+        authMethods = [InMemoryUsernamePasswordDatabaseDontUse(**users)]
         if CLIENT_PUBLIC_KEY:
             authMethods.append(
                 SSHPublicKeyChecker(
-                    InMemorySSHKeyDB({b"user": [keys.Key.fromFile(CLIENT_PUBLIC_KEY)]})
+                    InMemorySSHKeyDB(
+                        {USER.encode("ascii"): [keys.Key.fromFile(CLIENT_PUBLIC_KEY)]}
+                    )
                 )
             )
         self.portal = portal.Portal(ExampleRealm(), authMethods)
@@ -283,5 +282,5 @@ class ExampleFactory(factory.SSHFactory):
 
 
 if __name__ == "__main__":
-    reactor.listenTCP(PORT, ExampleFactory())
+    reactor.listenTCP(5022, ExampleFactory())
     reactor.run()
