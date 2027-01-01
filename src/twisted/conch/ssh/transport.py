@@ -41,7 +41,7 @@ except ImportError:
 
 from twisted import __version__ as twisted_version
 from twisted.conch.error import ConchError
-from twisted.conch.ssh import _kex, address, keys
+from twisted.conch.ssh import _kex, _mldsa, address, keys
 from twisted.conch.ssh.common import MP, NS, ffs, getMP, getNS
 from twisted.conch.ssh.service import SSHService
 from twisted.internet import defer, protocol
@@ -471,7 +471,7 @@ class SSHTransportBase(protocol.Protocol):
     ]
 
     supportedKeyExchanges = _kex.getSupportedKeyExchanges()
-    supportedPublicKeys = []
+    supportedPublicKeys = [_mldsa.SSH_MLDSA44_ED25519]
 
     # Add the supported EC keys, and change the name from ecdh* to ecdsa*
     for eckey in supportedKeyExchanges:
@@ -2116,12 +2116,9 @@ class SSHClientTransport(SSHTransportBase):
         # Get the host public key,
         # the raw ECDH public key bytes and the signature
         hostKey, pubKey, signature, packet = getNS(packet, 3)
-        fingerprint = b":".join(
-            [binascii.hexlify(ch) for ch in iterbytes(md5(hostKey).digest())]
-        )
 
         try:
-            yield self.verifyHostKey(hostKey, fingerprint)
+            yield self._verifyServerHostKey(hostKey)
         except Exception:
             # The verifyHostKey interface does not require a specific exception type.
             # We don't want to send too much details to the peer.
@@ -2167,10 +2164,7 @@ class SSHClientTransport(SSHTransportBase):
         pubKey, packet = getNS(packet)
         f, packet = getMP(packet)
         signature, packet = getNS(packet)
-        fingerprint = b":".join(
-            [binascii.hexlify(ch) for ch in iterbytes(md5(pubKey).digest())]
-        )
-        d = self.verifyHostKey(pubKey, fingerprint)
+        d = self._verifyServerHostKey(pubKey)
         d.addCallback(self._continueKEXDH_REPLY, pubKey, f, signature)
         d.addErrback(
             lambda unused: self.sendDisconnect(
@@ -2257,10 +2251,7 @@ class SSHClientTransport(SSHTransportBase):
         pubKey, packet = getNS(packet)
         f, packet = getMP(packet)
         signature, packet = getNS(packet)
-        fingerprint = b":".join(
-            [binascii.hexlify(c) for c in iterbytes(md5(pubKey).digest())]
-        )
-        d = self.verifyHostKey(pubKey, fingerprint)
+        d = self._verifyServerHostKey(pubKey)
         d.addCallback(self._continueGEX_REPLY, pubKey, f, signature)
         d.addErrback(
             lambda unused: self.sendDisconnect(
@@ -2367,7 +2358,19 @@ class SSHClientTransport(SSHTransportBase):
         self.sendPacket(MSG_SERVICE_REQUEST, NS(instance.name))
         self.instance = instance
 
-    # Client methods
+    def _verifyServerHostKey(self, hostKey: bytes) -> defer.Deferred[bool]:
+        """
+        Reject a composite key type mismatch before asking L{verifyHostKey}
+        whether to trust the server's key.
+        """
+        if not _mldsa.matchesKeyType(self.keyAlg, hostKey):
+            return defer.fail(
+                keys.BadKeyError("host key does not match negotiated algorithm")
+            )
+        fingerprint = b":".join(
+            binascii.hexlify(ch) for ch in iterbytes(md5(hostKey).digest())
+        )
+        return self.verifyHostKey(hostKey, fingerprint)
 
     def verifyHostKey(self, hostKey: bytes, fingerprint: bytes) -> defer.Deferred[bool]:
         """
