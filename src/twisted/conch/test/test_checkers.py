@@ -8,6 +8,7 @@ Tests for L{twisted.conch.checkers}.
 from __future__ import annotations
 
 import os
+import warnings
 from collections import namedtuple
 from io import BytesIO
 
@@ -156,12 +157,36 @@ class SSHProtocolCheckerTests(TestCase):
 
     skip = dependencySkip
 
+    def test_deprecated(self) -> None:
+        """
+        L{SSHProtocolChecker} is deprecated.
+        """
+        # Just access it and it will trigger the warning.
+        checkers.SSHProtocolChecker()
+        warningsShown = self.flushWarnings()
+        self.assertEqual(warningsShown[0]["category"], DeprecationWarning)
+        self.assertEqual(
+            warningsShown[0]["message"],
+            "twisted.conch.checkers.SSHProtocolChecker was deprecated in Twisted NEXT: "
+            "If you are using it in production, report this and we should look into how to replace this functionality.",
+        )
+        self.assertEqual(len(warningsShown), 1)
+
+    def getDeprecatedChecker(self) -> checkers.SSHProtocolChecker:
+        """
+        Returns an instance of the L{SSHProtocolChecker} and ignore the deprecation warning.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            warnings.simplefilter("ignore", DeprecationWarning)
+            return checkers.SSHProtocolChecker()
+
     def test_requestAvatarId(self):
         """
         L{SSHProtocolChecker.requestAvatarId} should defer to one if its
         registered checkers to authenticate a user.
         """
-        checker = checkers.SSHProtocolChecker()
+        checker = self.getDeprecatedChecker()
         passwordDatabase = InMemoryUsernamePasswordDatabaseDontUse()
         passwordDatabase.addUser(b"test", b"test")
         checker.registerChecker(passwordDatabase)
@@ -178,7 +203,7 @@ class SSHProtocolCheckerTests(TestCase):
         False from _areDone, then L{SSHProtocolChecker} should raise
         L{NotEnoughAuthentication}.
         """
-        checker = checkers.SSHProtocolChecker()
+        checker = self.getDeprecatedChecker()
 
         def _areDone(avatarId):
             return False
@@ -196,7 +221,7 @@ class SSHProtocolCheckerTests(TestCase):
         If the passed credentials aren't handled by any registered checker,
         L{SSHProtocolChecker} should raise L{UnhandledCredentials}.
         """
-        checker = checkers.SSHProtocolChecker()
+        checker = self.getDeprecatedChecker()
         d = checker.requestAvatarId(UsernamePassword(b"test", b"test"))
         return self.assertFailure(d, UnhandledCredentials)
 
@@ -204,7 +229,7 @@ class SSHProtocolCheckerTests(TestCase):
         """
         The default L{SSHProcotolChecker.areDone} should simply return True.
         """
-        self.assertTrue(checkers.SSHProtocolChecker().areDone(None))
+        self.assertTrue(self.getDeprecatedChecker().areDone(None))
 
 
 class UNIXPasswordDatabaseTests(TestCase):

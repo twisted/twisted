@@ -1,0 +1,1 @@
+twisted.conch.checkers.SSHProtocolChecker is now deprecated. You should stop using it since it is not safe.

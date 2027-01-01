@@ -14,6 +14,8 @@ from typing import IO, Any, Literal, Protocol, cast
 
 from zope.interface import Interface, implementer, providedBy
 
+from incremental import Version
+
 from twisted.conch import error
 from twisted.conch.ssh import keys
 from twisted.cred.checkers import ICredentialsChecker
@@ -23,6 +25,7 @@ from twisted.internet import defer
 from twisted.logger import Logger
 from twisted.plugins.cred_unix import verifyCryptedPassword
 from twisted.python import reflect
+from twisted.python.deprecate import deprecatedModuleAttribute
 from twisted.python.filepath import FilePath
 from twisted.python.util import runAsEffectiveUser
 
@@ -257,6 +260,14 @@ class SSHProtocolChecker:
             return the same avatar ID.
         """
         return True
+
+
+deprecatedModuleAttribute(
+    Version("Twisted", "NEXT", 0, 0),
+    "If you are using it in production, report this and we should look into how to replace this functionality.",
+    __name__,
+    "SSHProtocolChecker",
+)
 
 
 class IAuthorizedKeysDB(Interface):
