@@ -54,29 +54,24 @@ from twisted.trial.unittest import TestCase
 
 @skipIf(platformType != "posix", "twisted.mail only works on posix")
 class DomainWithDefaultsTests(TestCase):
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def testMethods(self):
         d = {x: x + 10 for x in range(10)}
-        d = mail.mail.DomainWithDefaultDict(d, "Default")
+        d = mail.mail.DomainWithDefaultDict(d, b"Default")
 
         self.assertEqual(len(d), 10)
         self.assertEqual(list(iter(d)), list(range(10)))
-        self.assertEqual(list(d.iterkeys()), list(iter(d)))
+        self.assertEqual(list(d.keys()), list(iter(d)))
 
-        items = list(d.iteritems())
-        items.sort()
+        items = sorted(d.items())
         self.assertEqual(items, [(x, x + 10) for x in range(10)])
 
-        values = list(d.itervalues())
-        values.sort()
+        values = sorted(d.values())
         self.assertEqual(values, list(range(10, 20)))
 
-        items = d.items()
-        items.sort()
+        items = sorted(d.items())
         self.assertEqual(items, [(x, x + 10) for x in range(10)])
 
-        values = d.values()
-        values.sort()
+        values = sorted(d.values())
         self.assertEqual(values, list(range(10, 20)))
 
         for x in range(10):
@@ -87,9 +82,9 @@ class DomainWithDefaultsTests(TestCase):
         del d[2], d[4], d[6]
 
         self.assertEqual(len(d), 7)
-        self.assertEqual(d[2], "Default")
-        self.assertEqual(d[4], "Default")
-        self.assertEqual(d[6], "Default")
+        self.assertEqual(d[2], b"Default")
+        self.assertEqual(d[4], b"Default")
+        self.assertEqual(d[6], b"Default")
 
         d.update({"a": None, "b": (), "c": "*"})
         self.assertEqual(len(d), 10)
@@ -256,8 +251,8 @@ class MaildirMessageTests(TestCase):
         """
         Create and open a temporary file.
         """
-        self.name = self.mktemp()
-        self.final = self.mktemp()
+        self.name = self.mktemp().encode()
+        self.final = self.mktemp().encode()
         self.address = b"user@example.com"
         self.f = open(self.name, "wb")
         self.addCleanup(self.f.close)
@@ -280,7 +275,9 @@ class MaildirMessageTests(TestCase):
         the correct file size and the temporary file has been closed and removed.
         """
         final = self.successResultOf(self.fp.eomReceived())
-        self.assertEqual(final, f"{self.final},S={os.path.getsize(final)}")
+        self.assertEqual(
+            final, f"{self.final.decode()},S={os.path.getsize(final)}".encode()
+        )
         self.assertTrue(self.f.closed)
         self.assertFalse(os.path.exists(self.name))
 
@@ -574,10 +571,9 @@ class MaildirAppendFileTests(TestCase, _AppendTestMixin):
     """
 
     def setUp(self):
-        self.d = self.mktemp()
+        self.d = self.mktemp().encode("utf-8")
         mail.maildir.initializeMaildir(self.d)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_append(self):
         """
         L{MaildirMailbox.appendMessage} returns a L{Deferred} which fires when
@@ -587,7 +583,7 @@ class MaildirAppendFileTests(TestCase, _AppendTestMixin):
         messages = []
         for i in range(1, 11):
             temp = tempfile.TemporaryFile()
-            temp.write("X" * i)
+            temp.write(b"X" * i)
             temp.seek(0, 0)
             messages.append(temp)
             self.addCleanup(temp.close)
@@ -612,7 +608,7 @@ class MaildirAppendFileTests(TestCase, _AppendTestMixin):
 class MaildirTests(TestCase):
     def setUp(self):
         self.d = self.mktemp()
-        mail.maildir.initializeMaildir(self.d)
+        mail.maildir.initializeMaildir(self.d.encode("utf-8"))
 
     def tearDown(self):
         shutil.rmtree(self.d)
@@ -653,7 +649,6 @@ class MaildirTests(TestCase):
 
         self.assertTrue(firstName < secondName)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_mailbox(self):
         """
         Exercise the methods of L{IMailbox} as implemented by
@@ -661,16 +656,16 @@ class MaildirTests(TestCase):
         """
         j = os.path.join
         n = mail.maildir._generateMaildirName
-        msgs = [j(b, n()) for b in ("cur", "new") for x in range(5)]
+        msgs = [j(b, n().decode()) for b in ("cur", "new") for x in range(5)]
 
         # Toss a few files into the mailbox
         i = 1
         for f in msgs:
-            with open(j(self.d, f), "w") as fObj:
-                fObj.write("x" * i)
+            with open(j(self.d, f), "wb") as fObj:
+                fObj.write(b"x" * i)
             i = i + 1
 
-        mb = mail.maildir.MaildirMailbox(self.d)
+        mb = mail.maildir.MaildirMailbox(self.d.encode())
         self.assertEqual(mb.listMessages(), list(range(1, 11)))
         self.assertEqual(mb.listMessages(1), 2)
         self.assertEqual(mb.listMessages(5), 6)
@@ -732,21 +727,20 @@ class MaildirDirdbmDomainTests(TestCase):
         """
         shutil.rmtree(self.P)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_addUser(self):
         """
         L{MaildirDirdbmDomain.addUser} accepts a user and password
         argument. It stores those in a C{dbm} dictionary
         attribute and creates a directory for each user.
         """
-        toAdd = (("user1", "pwd1"), ("user2", "pwd2"), ("user3", "pwd3"))
+        toAdd = ((b"user1", b"pwd1"), (b"user2", b"pwd2"), (b"user3", b"pwd3"))
         for u, p in toAdd:
             self.D.addUser(u, p)
 
         for u, p in toAdd:
             self.assertTrue(u in self.D.dbm)
             self.assertEqual(self.D.dbm[u], p)
-            self.assertTrue(os.path.exists(os.path.join(self.P, u)))
+            self.assertTrue(os.path.exists(os.path.join(self.P, u.decode())))
 
     def test_credentials(self):
         """
@@ -761,7 +755,6 @@ class MaildirDirdbmDomainTests(TestCase):
             cred.credentials.IUsernamePassword in creds[0].credentialInterfaces
         )
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_requestAvatar(self):
         """
         L{MaildirDirdbmDomain.requestAvatar} raises L{NotImplementedError}
@@ -774,19 +767,18 @@ class MaildirDirdbmDomainTests(TestCase):
         class ISomething(Interface):
             pass
 
-        self.D.addUser("user", "password")
+        self.D.addUser(b"user", b"password")
         self.assertRaises(
-            NotImplementedError, self.D.requestAvatar, "user", None, ISomething
+            NotImplementedError, self.D.requestAvatar, b"user", None, ISomething
         )
 
-        t = self.D.requestAvatar("user", None, _IMailbox)
+        t = self.D.requestAvatar(b"user", None, _IMailbox)
         self.assertEqual(len(t), 3)
         self.assertTrue(t[0] is _IMailbox)
         self.assertTrue(_IMailbox.providedBy(t[1]))
 
         t[2]()
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_requestAvatarId(self):
         """
         L{DirdbmDatabase.requestAvatarId} raises L{UnauthorizedLogin} if
@@ -794,14 +786,15 @@ class MaildirDirdbmDomainTests(TestCase):
         When called with valid credentials, L{requestAvatarId} returns
         the username associated with the supplied credentials.
         """
-        self.D.addUser("user", "password")
+        self.D.addUser(b"user", b"password")
         database = self.D.getCredentialsCheckers()[0]
 
-        creds = cred.credentials.UsernamePassword("user", "wrong password")
+        creds = cred.credentials.UsernamePassword(b"user", b"wrong password")
         self.assertRaises(cred.error.UnauthorizedLogin, database.requestAvatarId, creds)
 
-        creds = cred.credentials.UsernamePassword("user", "password")
-        self.assertEqual(database.requestAvatarId(creds), "user")
+        creds = cred.credentials.UsernamePassword(b"user", b"password")
+        result = self.successResultOf(database.requestAvatarId(creds))
+        self.assertEqual(result, b"user")
 
     def test_userDirectory(self) -> None:
         """
@@ -876,13 +869,13 @@ class ServiceDomainTests(TestCase):
         self.S = mail.mail.MailService()
         self.D = mail.protocols.DomainDeliveryBase(self.S, None)
         self.D.service = self.S
-        self.D.protocolName = "TEST"
-        self.D.host = "hostname"
+        self.D.protocolName = b"TEST"
+        self.D.host = b"hostname"
 
         self.tmpdir = self.mktemp()
         domain = mail.maildir.MaildirDirdbmDomain(self.S, self.tmpdir)
         domain.addUser(b"user", b"password")
-        self.S.addDomain("test.domain", domain)
+        self.S.addDomain(b"test.domain", domain)
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir)
@@ -895,25 +888,23 @@ class ServiceDomainTests(TestCase):
         aliases = object()
         domain = StubAliasableDomain()
         self.S.aliases = aliases
-        self.S.addDomain("example.com", domain)
+        self.S.addDomain(b"example.com", domain)
         self.assertIdentical(domain.aliasGroup, aliases)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def testReceivedHeader(self):
         hdr = self.D.receivedHeader(
-            ("remotehost", "123.232.101.234"),
-            smtp.Address("<someguy@someplace>"),
-            ["user@host.name"],
+            (b"remotehost", b"123.232.101.234"),
+            smtp.Address(b"<someguy@someplace>"),
+            [b"user@host.name"],
         )
         fp = io.BytesIO(hdr)
-        emailParser = email.parser.Parser()
+        emailParser = email.parser.BytesParser()
         m = emailParser.parse(fp)
         self.assertEqual(len(m.items()), 1)
         self.assertIn("Received", m)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def testValidateTo(self):
-        user = smtp.User("user@test.domain", "helo", None, "wherever@whatever")
+        user = smtp.User(b"user@test.domain", b"helo", None, b"wherever@whatever")
         return defer.maybeDeferred(self.D.validateTo, user).addCallback(
             self._cbValidateTo
         )
@@ -951,7 +942,9 @@ class ServiceDomainTests(TestCase):
 
 class empty(smtp.User):
     def __init__(self):
-        pass
+        """
+        No code here. Just default implementation used in tests.
+        """
 
 
 @skipIf(platformType != "posix", "twisted.mail only works on posix")
@@ -1652,14 +1645,13 @@ class LiveFireExerciseTests(TestCase):
                 shutil.rmtree(d)
         return tearDownDNS(self)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def testLocalDelivery(self):
         service = mail.mail.MailService()
         service.smtpPortal.registerChecker(cred.checkers.AllowAnonymousAccess())
         domain = mail.maildir.MaildirDirdbmDomain(service, "domainDir")
-        domain.addUser("user", "password")
-        service.addDomain("test.domain", domain)
-        service.portals[""] = service.portals["test.domain"]
+        domain.addUser(b"user", b"password")
+        service.addDomain(b"test.domain", domain)
+        service.portals[""] = service.portals[b"test.domain"]
         map(service.portals[""].registerChecker, domain.getCredentialsCheckers())
 
         service.setQueue(mail.relay.DomainQueuer(service))
@@ -1670,13 +1662,13 @@ class LiveFireExerciseTests(TestCase):
 
         client = LineSendingProtocol(
             [
-                "HELO meson",
-                "MAIL FROM: <user@hostname>",
-                "RCPT TO: <user@test.domain>",
-                "DATA",
-                "This is the message",
-                ".",
-                "QUIT",
+                b"HELO meson",
+                b"MAIL FROM: <user@hostname>",
+                b"RCPT TO: <user@test.domain>",
+                b"DATA",
+                b"This is the message",
+                b".",
+                b"QUIT",
             ]
         )
 
@@ -1687,7 +1679,7 @@ class LiveFireExerciseTests(TestCase):
         reactor.connectTCP("127.0.0.1", self.smtpServer.getHost().port, f)
 
         def finished(ign):
-            mbox = domain.requestAvatar("user", None, _IMailbox)[1]
+            mbox = domain.requestAvatar(b"user", None, _IMailbox)[1]
             msg = mbox.getMessage(0).read()
             self.assertNotEqual(msg.find("This is the message"), -1)
 
@@ -1794,31 +1786,30 @@ class LineBufferMessage:
 
 @skipIf(platformType != "posix", "twisted.mail only works on posix")
 class AliasTests(TestCase):
-    lines = ["First line", "Next line", "", "After a blank line", "Last line"]
+    lines = [b"First line", b"Next line", b"", b"After a blank line", b"Last line"]
 
     def testHandle(self):
         result = {}
         lines = [
-            "user:  another@host\n",
-            "nextuser:  |/bin/program\n",
-            "user:  me@again\n",
-            "moreusers: :/etc/include/filename\n",
-            "multiuser: first@host, second@host,last@anotherhost",
+            b"user:  another@host\n",
+            b"nextuser:  |/bin/program\n",
+            b"user:  me@again\n",
+            b"moreusers: :/etc/include/filename\n",
+            b"multiuser: first@host, second@host,last@anotherhost",
         ]
 
         for l in lines:
-            mail.alias.handle(result, l, "TestCase", None)
+            mail.alias.handle(result, l, b"TestCase", None)
 
-        self.assertEqual(result["user"], ["another@host", "me@again"])
-        self.assertEqual(result["nextuser"], ["|/bin/program"])
-        self.assertEqual(result["moreusers"], [":/etc/include/filename"])
+        self.assertEqual(result[b"user"], [b"another@host", b"me@again"])
+        self.assertEqual(result[b"nextuser"], [b"|/bin/program"])
+        self.assertEqual(result[b"moreusers"], [b":/etc/include/filename"])
         self.assertEqual(
-            result["multiuser"], ["first@host", "second@host", "last@anotherhost"]
+            result[b"multiuser"], [b"first@host", b"second@host", b"last@anotherhost"]
         )
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def testFileLoader(self):
-        domains = {"": object()}
+        domains = {b"": object()}
         result = mail.alias.loadAliasFile(
             domains,
             fp=io.BytesIO(
@@ -1838,7 +1829,7 @@ class AliasTests(TestCase):
 
         self.assertEqual(len(result), 3)
 
-        group = result["testuser"]
+        group = result[b"testuser"]
         s = str(group)
         for a in (
             "address1",
@@ -1850,13 +1841,13 @@ class AliasTests(TestCase):
             self.assertNotEqual(s.find(a), -1)
         self.assertEqual(len(group), 5)
 
-        group = result["usertwo"]
+        group = result[b"usertwo"]
         s = str(group)
         for a in ("thisaddress", "thataddress", "lastaddress"):
             self.assertNotEqual(s.find(a), -1)
         self.assertEqual(len(group), 3)
 
-        group = result["lastuser"]
+        group = result[b"lastuser"]
         s = str(group)
         self.assertEqual(s.find("/includable"), -1)
         for a in ("/filename", "program", "address"):
@@ -1877,7 +1868,6 @@ class AliasTests(TestCase):
             self.assertFalse(m.lost)
             self.assertEqual(self.lines, m.lines)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def testFileAlias(self):
         tmpfile = self.mktemp()
         a = mail.alias.FileAlias(tmpfile, None, None)
@@ -1888,7 +1878,7 @@ class AliasTests(TestCase):
         return m.eomReceived().addCallback(self._cbTestFileAlias, tmpfile)
 
     def _cbTestFileAlias(self, ignored, tmpfile):
-        with open(tmpfile) as f:
+        with open(tmpfile, "rb") as f:
             lines = f.readlines()
         self.assertEqual([L[:-1] for L in lines], self.lines)
 
@@ -2012,7 +2002,7 @@ class ProcessAliasTests(TestCase):
     if interfaces.IReactorProcess(reactor, None) is None:
         skip = "IReactorProcess not supported"
 
-    lines = ["First line", "Next line", "", "After a blank line", "Last line"]
+    lines = [b"First line", b"Next line", b"", b"After a blank line", b"Last line"]
 
     def exitStatus(self, code):
         """
@@ -2064,7 +2054,7 @@ class ProcessAliasTests(TestCase):
         Replace L{smtp.DNSNAME} with a well-known value.
         """
         self.DNSNAME = smtp.DNSNAME
-        smtp.DNSNAME = ""
+        smtp.DNSNAME = b""
 
     def tearDown(self):
         """
@@ -2072,7 +2062,6 @@ class ProcessAliasTests(TestCase):
         """
         smtp.DNSNAME = self.DNSNAME
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_processAlias(self):
         """
         Standard call to C{mail.alias.ProcessAlias}: check that the specified
@@ -2085,7 +2074,7 @@ class ProcessAliasTests(TestCase):
 rm -f process.alias.out
 while read i; do
     echo $i >> process.alias.out
-done"""
+done""".encode()
         )
         os.chmod(sh.path, 0o700)
         a = mail.alias.ProcessAlias(sh.path, None, None)
@@ -2095,7 +2084,7 @@ done"""
             m.lineReceived(l)
 
         def _cbProcessAlias(ignored):
-            with open("process.alias.out") as f:
+            with open("process.alias.out", "rb") as f:
                 lines = f.readlines()
             self.assertEqual([L[:-1] for L in lines], self.lines)
 
@@ -2169,7 +2158,6 @@ done"""
         """
         return self._terminationTest(self.signalStatus(signal.SIGHUP))
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_aliasResolution(self):
         """
         Check that the C{resolve} method of alias processors produce the correct
@@ -2181,83 +2169,88 @@ done"""
               if the format is '|process'
         """
         aliases = {}
-        domain = {"": TestDomain(aliases, ["user1", "user2", "user3"])}
-        A1 = MockAliasGroup(["user1", "|echo", "/file"], domain, "alias1")
-        A2 = MockAliasGroup(["user2", "user3"], domain, "alias2")
-        A3 = mail.alias.AddressAlias("alias1", domain, "alias3")
+        domain = {b"": TestDomain(aliases, [b"user1", b"user2", b"user3"])}
+        A1 = MockAliasGroup([b"user1", b"|echo", b"/file"], domain, b"alias1")
+        A2 = MockAliasGroup([b"user2", b"user3"], domain, b"alias2")
+        A3 = mail.alias.AddressAlias(b"alias1", domain, b"alias3")
         aliases.update(
             {
-                "alias1": A1,
-                "alias2": A2,
-                "alias3": A3,
+                b"alias1": A1,
+                b"alias2": A2,
+                b"alias3": A3,
             }
         )
 
         res1 = A1.resolve(aliases)
-        r1 = map(str, res1.objs)
-        r1.sort()
-        expected = map(
-            str,
-            [
-                mail.alias.AddressAlias("user1", None, None),
-                mail.alias.MessageWrapper(DummyProcess(), "echo"),
-                mail.alias.FileWrapper("/file"),
-            ],
+        r1 = sorted(list(map(str, res1.objs)))
+        expected = sorted(
+            list(
+                map(
+                    str,
+                    [
+                        mail.alias.AddressAlias(b"user1", None, None),
+                        mail.alias.MessageWrapper(DummyProcess(), b"echo"),
+                        mail.alias.FileWrapper(b"/file"),
+                    ],
+                )
+            )
         )
-        expected.sort()
         self.assertEqual(r1, expected)
 
         res2 = A2.resolve(aliases)
-        r2 = map(str, res2.objs)
-        r2.sort()
-        expected = map(
-            str,
-            [
-                mail.alias.AddressAlias("user2", None, None),
-                mail.alias.AddressAlias("user3", None, None),
-            ],
+        r2 = sorted(list(map(str, res2.objs)))
+        expected = sorted(
+            list(
+                map(
+                    str,
+                    [
+                        mail.alias.AddressAlias(b"user2", None, None),
+                        mail.alias.AddressAlias(b"user3", None, None),
+                    ],
+                )
+            )
         )
-        expected.sort()
         self.assertEqual(r2, expected)
 
         res3 = A3.resolve(aliases)
-        r3 = map(str, res3.objs)
-        r3.sort()
-        expected = map(
-            str,
-            [
-                mail.alias.AddressAlias("user1", None, None),
-                mail.alias.MessageWrapper(DummyProcess(), "echo"),
-                mail.alias.FileWrapper("/file"),
-            ],
+        r3 = sorted(list(map(str, res3.objs)))
+        expected = sorted(
+            list(
+                map(
+                    str,
+                    [
+                        mail.alias.AddressAlias(b"user1", None, None),
+                        mail.alias.MessageWrapper(DummyProcess(), b"echo"),
+                        mail.alias.FileWrapper(b"/file"),
+                    ],
+                )
+            )
         )
-        expected.sort()
         self.assertEqual(r3, expected)
 
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
     def test_cyclicAlias(self):
         """
         Check that a cycle in alias resolution is correctly handled.
         """
         aliases = {}
-        domain = {"": TestDomain(aliases, [])}
-        A1 = mail.alias.AddressAlias("alias2", domain, "alias1")
-        A2 = mail.alias.AddressAlias("alias3", domain, "alias2")
-        A3 = mail.alias.AddressAlias("alias1", domain, "alias3")
-        aliases.update({"alias1": A1, "alias2": A2, "alias3": A3})
+        domain = {b"": TestDomain(aliases, [])}
+        A1 = mail.alias.AddressAlias(b"alias2", domain, b"alias1")
+        A2 = mail.alias.AddressAlias(b"alias3", domain, b"alias2")
+        A3 = mail.alias.AddressAlias(b"alias1", domain, b"alias3")
+        aliases.update({b"alias1": A1, b"alias2": A2, b"alias3": A3})
 
-        self.assertEqual(aliases["alias1"].resolve(aliases), None)
-        self.assertEqual(aliases["alias2"].resolve(aliases), None)
-        self.assertEqual(aliases["alias3"].resolve(aliases), None)
+        self.assertEqual(aliases[b"alias1"].resolve(aliases), None)
+        self.assertEqual(aliases[b"alias2"].resolve(aliases), None)
+        self.assertEqual(aliases[b"alias3"].resolve(aliases), None)
 
-        A4 = MockAliasGroup(["|echo", "alias1"], domain, "alias4")
-        aliases["alias4"] = A4
+        A4 = MockAliasGroup([b"|echo", b"alias1"], domain, b"alias4")
+        aliases[b"alias4"] = A4
 
         res = A4.resolve(aliases)
-        r = map(str, res.objs)
-        r.sort()
-        expected = map(str, [mail.alias.MessageWrapper(DummyProcess(), "echo")])
-        expected.sort()
+        r = list(map(str, res.objs)).sort()
+        expected = list(
+            map(str, [mail.alias.MessageWrapper(DummyProcess(), "echo")])
+        ).sort()
         self.assertEqual(r, expected)
 
 

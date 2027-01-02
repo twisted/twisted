@@ -136,7 +136,7 @@ class MaildirMessage(mail.FileMessage):
         @type kw: L{dict}
         @param kw: Keyword arguments for L{FileMessage.__init__}.
         """
-        header = b"Delivered-To: %s\n" % address
+        header = b"Delivered-To: " + address + b"\n"
         fp.write(header)
         self.size = len(header)
         mail.FileMessage.__init__(self, fp, *a, **kw)
@@ -161,7 +161,7 @@ class MaildirMessage(mail.FileMessage):
         @return: A deferred which returns the name of the file holding the
             message.
         """
-        self.finalName = self.finalName + ",S=%d" % self.size
+        self.finalName = self.finalName + f",S={self.size}".encode("ascii")
         return mail.FileMessage.eomReceived(self)
 
 
@@ -256,10 +256,13 @@ class AbstractMaildirDomain:
             name, domain = user.dest.local, user.dest.domain
         dir = self.userDirectory(name)
         fname = _generateMaildirName()
-        filename = os.path.join(dir, "tmp", fname)
-        fp = open(filename, "w")
+        filename = os.path.join(dir, b"tmp", fname)
+        fp = open(filename, "wb")
         return MaildirMessage(
-            f"{name}@{domain}", fp, filename, os.path.join(dir, "new", fname)
+            f"{name}@{domain}".encode("utf-8"),
+            fp,
+            filename,
+            os.path.join(dir, b"new", fname),
         )
 
     def willRelay(self, user, protocol):
@@ -708,7 +711,7 @@ class MaildirMailbox:
             the mailbox.
         """
         trashFile = os.path.join(
-            self.path, ".Trash", "cur", os.path.basename(self.list[i])
+            self.path, b".Trash", b"cur", os.path.basename(self.list[i])
         )
         os.rename(self.list[i], trashFile)
         self.deleted[self.list[i]] = trashFile
