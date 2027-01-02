@@ -765,7 +765,7 @@ Connecting To Non-standard Destinations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Typically you want your HTTP client to open a TCP connection directly to the web server.
-Sometimes however it's useful to be able to connect some other way, e.g. making an HTTP request over a SOCKS proxy connection or connecting to a server listening on a UNIX socket.
+Sometimes however it's useful to be able to connect some other way, e.g. connecting to a server listening on a UNIX socket.
 For this reason, there is an alternate constructor called :py:meth:`Agent.usingEndpointFactory <twisted.web.client.Agent.usingEndpointFactory>` that takes an ``endpointFactory`` argument.
 This argument must provide the :py:class:`twisted.web.iweb.IAgentEndpointFactory` interface.
 Note that when talking to a HTTP proxy, i.e. a server that implements the proxying-specific variant of HTTP you should use :py:class:`ProxyAgent <twisted.web.client.ProxyAgent>` - see documentation above.
