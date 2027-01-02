@@ -14,7 +14,7 @@ We will evaluate the severity and will select between low, medium, high and crit
 
 For DoS (Denial of Service) issues check the dedicated section below.
 
-You can send urgent or sensitive reports via `GitHub Security Advisory <https://github.com/twisted/twisted/security/advisories/new>`_.
+We only accept security reports via `GitHub Security Advisory <https://github.com/twisted/twisted/security/advisories/new>`_.
 
 Twisted is an all volunteer project and there may be some delay before we can respond.
 
