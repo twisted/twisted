@@ -8,6 +8,10 @@ Report a security issue
 We take security very seriously.
 Your input and feedback on our security is always appreciated.
 
+**We don't use CVSS scores.**
+Severity in general is hard to be defined for a library, because application might not use the affected code, or use the code in a way that mitigates the issue.
+We will evaluate the severity and will select between low, medium, high and critical.
+
 For DoS (Denial of Service) issues check the dedicated section below.
 
 You can send urgent or sensitive reports via `GitHub Security Advisory <https://github.com/twisted/twisted/security/advisories/new>`_.
