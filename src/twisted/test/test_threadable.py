@@ -72,8 +72,7 @@ class SynchronizationTests(SynchronousTestCase):
             threadable.isInIOThread(), "IO thread reported as not IO thread"
         )
 
-    @skipIf(threadingSkip, "Platform does not support threads")
-    def test_getThreadID(self):
+    def test_getThreadID(self) -> None:
         """
         L{threadable.getThreadID} returns the same identifier when called
         repeatedly in the same thread and a different identifier in another
@@ -84,7 +83,7 @@ class SynchronizationTests(SynchronousTestCase):
 
         otherThreadIDs = []
 
-        def recordThreadID():
+        def recordThreadID() -> None:
             otherThreadIDs.append(threadable.getThreadID())
             otherThreadIDs.append(threadable.getThreadID())
 
