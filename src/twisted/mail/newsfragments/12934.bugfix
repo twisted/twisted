@@ -1,0 +1,3 @@
+twisted.mail.imap4.wildcardToRegexp is replaced with twisted.mail.imap4.MailboxNameMatcher
+
+`wildcardToRegexp` can, in some circumstances, trigger excitingly exponential behaviour in the core regular expression engine, taking multiple seconds (or, in some cases, minutes) to match an IMAP mailbox string. The new implementation removes this exponential behaviour, with an option to pass in a timeout parameter for extra caution.

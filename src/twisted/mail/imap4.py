@@ -27,6 +27,8 @@ import tempfile
 import time
 import uuid
 from base64 import decodebytes, encodebytes
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from io import BytesIO
 from itertools import chain
 from typing import Any, cast
@@ -4593,6 +4595,235 @@ def Not(query):
     return f"(NOT {query})"
 
 
+@dataclass
+class MatchNode:
+    """Class for holding an IMAP name match pattern node."""
+
+    nodetype: int
+    matchvalue: str = ""
+
+
+class MailboxNameMatcher:
+    """
+    An IMAP name match expression. Construct a matcher object with a valid
+    IMAP "mailbox name with possible wildcards" expression that can be used
+    to match against mailbox names.
+    """
+
+    CONSTANT = 1
+    WILDCARD = 2
+    MOSTLY_WILDCARD = 3
+
+    def __init__(self, wildcard: str, delim: str | None = None):
+        """
+        Create a new MailboxNameMatcher()
+
+        @type wildcard: str
+        @param wildcard: the mailbox name matching expression which may contain
+            IMAP wildcards, e.g. C{*} and C{%}.  Note that this is I{not}
+            treated as a regular expression itself, and any regex syntax will
+            be matched literally.
+
+        @type delim: Optional L{str}
+        @param delim: the delimiter between IMAP path elements, if any.
+            Note that this is always C{"/"} when used by Twisted's IMAP
+            server. If unspecified then no path delimiter is registered and
+            C{%} behaves the same as C{*}
+        """
+        self.rooted = False
+        self.multipart = True
+        self.empty = True
+
+        # If we got an empty/none pattern then just bail out. The
+        # object will return an empty string match, which matches the
+        # old regex implementation behavior.
+        if wildcard is None or wildcard == "":
+            return
+
+        parts = re.split(r"([*%])", wildcard.lower())
+        result: list[MatchNode] = []
+        for p in parts:
+            if p == "*":
+                # Was the last entry a wildcard? No two in a row.
+                if len(result) > 0 and result[-1].nodetype == self.WILDCARD:
+                    continue
+                # Was the previous entry a mostly-wildcard? Mostly
+                # wild then wild means previous one is wild and we
+                # skip this.
+                if len(result) > 0 and result[-1].nodetype == self.MOSTLY_WILDCARD:
+                    result[-1].nodetype = self.WILDCARD
+                    continue
+                result.append(MatchNode(nodetype=self.WILDCARD))
+            elif p == "%":
+                # Was the last entry a wildcard or a mostly-wildcard? No two in a row.
+                if len(result) > 0 and (
+                    result[-1].nodetype == self.WILDCARD
+                    or result[-1].nodetype == self.MOSTLY_WILDCARD
+                ):
+                    continue
+                if delim is None:
+                    result.append(MatchNode(nodetype=self.WILDCARD))
+                else:
+                    result.append(
+                        MatchNode(nodetype=self.MOSTLY_WILDCARD, matchvalue=delim)
+                    )
+            else:
+                if p is not None and p != "":
+                    result.append(MatchNode(nodetype=self.CONSTANT, matchvalue=p))
+        self.parts = result
+
+        if self.CONSTANT == result[0].nodetype:
+            self.rooted = True
+
+        # Remove any trailing wildcards, they'll shrink to nothing.
+        while result and (
+            result[-1].nodetype == self.WILDCARD
+            or result[-1].nodetype == self.MOSTLY_WILDCARD
+        ):
+            result.pop()
+
+        if len(result) == 1:
+            self.multipart = False
+
+        if len(result) > 0:
+            self.empty = False
+
+    def match(self, mailbox: str, timeout: timedelta | None = None) -> list[str] | None:
+        """
+        Match the mailbox name against the match expression object.
+
+        @param mailbox: the mailbox name to match
+
+        @param timeout: an optional L{datetime.timedelta} that specified
+            the maximum amount of wall time the match can take. Matches which
+            take longer will throw a timeout exception.
+
+        @return: A list of mailbox name components, in a form which is
+            compatible with an L{re.Match}, or L{None} if the expression
+            doesn't match.
+        """
+        start = datetime.now()
+        lowerbox = mailbox.lower()
+
+        # Is the match object for an empty match? Those always return an
+        # empty match (which matches the old regex behaviour)
+        if self.empty:
+            return [""]
+
+        base_part_offset = 1
+        name_index = 0
+        # Preload the name parts offsets array (which marks where bits
+        # start) with zeroes so we can just stuff in offset values
+        # without worrying that we've run off the end of the list.
+        name_parts_offsets = [0 for i in self.parts]
+
+        # Are we starting with a rooted match? Check prefixes then, that
+        # makes fast failing faster.
+        if self.rooted:
+            if not lowerbox.startswith(self.parts[0].matchvalue):
+                return None
+            # If it's a single part, constant string matcher then
+            # we can exit early, we've matched the prefix and are done.
+            if not self.multipart:
+                return [
+                    mailbox[0 : len(self.parts[0].matchvalue)],
+                    mailbox[0 : len(self.parts[0].matchvalue)],
+                ]
+
+            # We're not a single part, so update the starting search index
+            # to be one past the end of the initial constant string.
+            name_index = len(self.parts[0].matchvalue)
+
+        need_retry = True
+        while need_retry:
+            need_retry = False
+            if timeout is not None:
+                if datetime.now() - start >= timeout:
+                    raise IMAP4Exception("Timeout matching mailbox name")
+
+            for off in range(base_part_offset, len(self.parts)):
+                # Match anything? Then we're good, skip to the next.
+                if self.parts[off].nodetype == self.WILDCARD:
+                    name_parts_offsets[off] = name_index
+                    continue
+
+                # No-delimiter wildcard? We're... probably good. Try that.
+                if self.parts[off].nodetype == self.MOSTLY_WILDCARD:
+                    name_parts_offsets[off] = name_index
+                    continue
+
+                if self.parts[off].nodetype == self.CONSTANT:
+                    next_off = lowerbox.find(self.parts[off].matchvalue, name_index)
+                    # Didn't find what we're looking for? Bail.
+                    if next_off == -1:
+                        return None
+
+                    # Was the previous part a wildcard? We don't have
+                    # to worry about delimiters for that and we can
+                    # just move on.
+                    if self.parts[off - 1].nodetype == self.WILDCARD:
+                        name_parts_offsets[off] = next_off
+                        name_index = next_off + len(self.parts[off].matchvalue)
+                        continue
+
+                    # It was a mostly wildcard, which means we need to
+                    # make sure there's no delimiter in the bits we skipped.
+                    if self.parts[off - 1].nodetype == self.MOSTLY_WILDCARD:
+                        # Delimiter's not in there, which is good.
+                        if (
+                            not self.parts[off - 1].matchvalue
+                            in mailbox[name_index:next_off]
+                        ):
+                            name_parts_offsets[off] = next_off
+                            name_index = next_off + len(self.parts[off].matchvalue)
+                            continue
+
+                        # Here's the messy bit! We matched, but there
+                        # was a delimiter and we can't have a
+                        # delimiter since the previous match op was
+                        # MOSTLY_WILDCARD not WILDCARD. So what we
+                        # need to do is find the most recent WILDCARD,
+                        # skip back to it, but leave our
+                        # search-forward point at the delimiter.
+
+                        new_off = -1
+                        for i in reversed(range(0, off)):
+                            if self.parts[i].nodetype == self.WILDCARD:
+                                new_off = i
+                                break
+                        # We didn't find any wildcard, so we can't backtrack to anything and just fail.
+                        if new_off == -1:
+                            return None
+
+                        # Found one! Set variables and try the whole loop again.
+                        base_part_offset = new_off
+                        new_index = lowerbox.find(
+                            self.parts[off - 1].matchvalue, name_index
+                        )
+                        if new_index == name_index:
+                            new_index = new_index + 1
+
+                        name_index = new_index
+                        need_retry = True
+                        break
+
+        # OK, we succeeded. Yay. Build the return array.
+
+        # By default we assume the return value's the whole mailbox name.
+        retval = [mailbox]
+
+        # Run through the parts and build our substrings. Since we
+        # trim trailing wildcards off the match list in the
+        # constructor this is always going to apply, but we may change
+        # our minds in the future.
+        if self.parts[-1].nodetype == self.CONSTANT:
+            retval[0] = mailbox[
+                0 : name_parts_offsets[-1] + len(self.parts[-1].matchvalue)
+            ]
+
+        return retval
+
+
 def wildcardToRegexp(wildcard: str, delim: str | None = None) -> re.Pattern[str]:
     """
     Convert what the IMAP describes as a "mailbox name with possible wildcards"
@@ -5017,7 +5248,7 @@ class MemoryAccountWithoutNamespaces:
 
     def listMailboxes(self, ref, wildcard):
         ref = self._inferiorNames(_parseMbox(ref.upper()))
-        wildcard = wildcardToRegexp(wildcard, "/")
+        wildcard = MailboxNameMatcher(wildcard, "/")
         return [(i, self.mailboxes[i]) for i in ref if wildcard.match(i)]
 
 

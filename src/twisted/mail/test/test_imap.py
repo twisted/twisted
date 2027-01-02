@@ -16,6 +16,7 @@ import locale
 import os
 import uuid
 from collections import OrderedDict
+from datetime import timedelta
 from io import BytesIO
 from itertools import chain
 from typing import Any
@@ -791,14 +792,48 @@ class IMAP4HelperTests(TestCase):
                 ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
                 ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
             ],
+            [
+                "foo/xyz*abc/bar*",
+                ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
+                ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
+            ],
+            [
+                "foo/xyz**abc/bar",
+                ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
+                ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
+            ],
+            [
+                "foo/xyz%*abc/bar",
+                ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
+                ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
+            ],
+            [
+                "foo/xyz*%abc/bar",
+                ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
+                ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
+            ],
+            # These test case checks backtracking for % matches.
+            [
+                "*a%/b",
+                ["c/d/e/a/c/b/f/g/a"],
+                ["c/d/e/a/c/b/f/g/a/b"],
+            ],
+            [
+                "a%/b",
+                ["a/c/b/f/g/a/b"],
+                [],
+            ],
         ]
 
         for wildcard, fail, succeed in cases:
-            wildcard = imap4.wildcardToRegexp(wildcard, "/")
+            wildcard_re = imap4.wildcardToRegexp(wildcard, "/")
+            wildcard_obj = imap4.MailboxNameMatcher(wildcard, "/")
             for x in fail:
-                self.assertFalse(wildcard.match(x))
+                self.assertFalse(wildcard_re.match(x))
+                self.assertFalse(wildcard_obj.match(x))
             for x in succeed:
-                self.assertTrue(wildcard.match(x))
+                self.assertTrue(wildcard_re.match(x))
+                self.assertTrue(wildcard_obj.match(x))
 
     def test_wildcardNoDelim(self):
         cases = [
@@ -820,11 +855,33 @@ class IMAP4HelperTests(TestCase):
         ]
 
         for wildcard, fail, succeed in cases:
-            wildcard = imap4.wildcardToRegexp(wildcard, None)
+            wildcard_re = imap4.wildcardToRegexp(wildcard, None)
+            wildcard_obj = imap4.MailboxNameMatcher(wildcard, None)
             for x in fail:
-                self.assertFalse(wildcard.match(x), x)
+                self.assertFalse(wildcard_re.match(x), x)
+                self.assertFalse(wildcard_obj.match(x), x)
             for x in succeed:
-                self.assertTrue(wildcard.match(x), x)
+                self.assertTrue(wildcard_re.match(x), x)
+                self.assertTrue(wildcard_obj.match(x), x)
+
+    def test_emptyPattern(self):
+        pattern = ""
+        mailbox = "foo/bar"
+        wildcard_re = imap4.wildcardToRegexp(pattern)
+        wildcard_obj = imap4.MailboxNameMatcher(pattern)
+        self.assertEquals(wildcard_re.match(mailbox)[0], wildcard_obj.match(mailbox)[0])
+
+    def test_matchTimeout(self):
+        """
+        L{imap4.MailboxNameMatcher.match} takes an optional
+        timeout, since theoretically a name match could take
+        exponential time given a carefully crafted mailbox pattern and
+        mailbox name to match against. This test checks to make sure
+        the timeout is respected.
+        """
+        with self.assertRaises(imap4.IMAP4Exception):
+            o = imap4.MailboxNameMatcher("*a%/b")
+            o.match("c/d/e/a/c/b/f/g/a/b", timedelta(microseconds=0))
 
     def test_headerFormatter(self):
         """
