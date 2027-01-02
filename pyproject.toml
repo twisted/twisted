@@ -521,6 +521,7 @@ module = [
     'twisted.mail.alias',
     'twisted.mail.imap4',
     'twisted.mail.mail',
+    'twisted.mail.maildir',
     'twisted.mail.pb',
     'twisted.mail.protocols',
     'twisted.mail.relay',

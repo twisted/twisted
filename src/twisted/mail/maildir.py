@@ -1054,7 +1054,7 @@ class MaildirDirdbmDomain(AbstractMaildirDomain):
         @param interfaces: A group of interfaces, one of which the avatar
             must support.
 
-        @rtype: 3-L{tuple} of (0) L{_IMailbox>},
+        @rtype: 3-L{tuple} of (0) L{_IMailbox},
             (1) L{_IMailbox} provider, (2) no-argument
             callable
         @return: A tuple of the supported interface, a mailbox, and a
