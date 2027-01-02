@@ -47,12 +47,6 @@ class SignResponse:
     signature_s: bytes | None  # None for Ed25519 algorithm
 
 
-class SKError(Exception):
-    """Custom exception for Security Key errors."""
-
-    pass
-
-
 class DummySK:
     """
     A dummy software-based implementation of the OpenSSH Security Key API.

@@ -312,16 +312,6 @@ class Foo(basic.LineReceiver):
         self.factory.d.callback(self.factory.line)
 
 
-class DummyApp:
-    processName = None
-
-    def addService(self, service):
-        self.services[service.name] = service
-
-    def removeService(self, service):
-        del self.services[service.name]
-
-
 class TimerTarget:
     def __init__(self):
         self.l = []

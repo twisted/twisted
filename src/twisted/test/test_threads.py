@@ -216,24 +216,6 @@ class ReactorThreadsTests(TestCase):
         return self._testBlockingCallFromThread(reactorFunc).addCallback(cb)
 
 
-class Counter:
-    index = 0
-    problem = 0
-
-    def add(self):
-        """A non thread-safe method."""
-        next = self.index + 1
-        # another thread could jump in here and increment self.index on us
-        if next != self.index + 1:
-            self.problem = 1
-            raise ValueError
-        # or here, same issue but we wouldn't catch it. We'd overwrite
-        # their results, and the index will have lost a count. If
-        # several threads get in here, we will actually make the count
-        # go backwards when we overwrite it.
-        self.index = next
-
-
 @skipIf(
     not interfaces.IReactorThreads(reactor, None),
     "No thread support, nothing to test here.",

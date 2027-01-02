@@ -81,19 +81,6 @@ class ClientUserAuth(userauth.SSHUserAuthClient):
         return defer.succeed(("foo", "foo"))
 
 
-class OldClientAuth(userauth.SSHUserAuthClient):
-    """
-    The old SSHUserAuthClient returned a cryptography key object from
-    getPrivateKey() and a string from getPublicKey
-    """
-
-    def getPrivateKey(self):
-        return defer.succeed(keys.Key.fromString(keydata.privateRSA_openssh).keyObject)
-
-    def getPublicKey(self):
-        return keys.Key.fromString(keydata.publicRSA_openssh).blob()
-
-
 class ClientAuthWithoutPrivateKey(userauth.SSHUserAuthClient):
     """
     This client doesn't have a private key, but it does have a public key.

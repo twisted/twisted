@@ -399,13 +399,6 @@ def connectedServerAndClient(
     return iosim.connectedServerAndClient(ServerClass, ClientClass, *a, **kw)
 
 
-class TotallyDumbProtocol(protocol.Protocol):
-    buf = b""
-
-    def dataReceived(self, data):
-        self.buf += data
-
-
 class LiteralAmp(amp.AMP):
     def __init__(self):
         self.boxes = []

@@ -1075,14 +1075,6 @@ class WriteDataTests(TestCase):
         return self.assertFailure(clientConnectionLost, error.ConnectionLost)
 
 
-class ConnectionLosingProtocol(protocol.Protocol):
-    def connectionMade(self):
-        self.transport.write(b"1")
-        self.transport.loseConnection()
-        self.master._connectionMade()
-        self.master.ports.append(self.transport)
-
-
 class NoopProtocol(protocol.Protocol):
     def connectionMade(self):
         self.d = defer.Deferred()

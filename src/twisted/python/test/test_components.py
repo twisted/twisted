@@ -246,12 +246,6 @@ class MetaAdder(components.Adapter):
         return self.original.num + num
 
 
-@implementer(IMeta)
-class BackwardsAdder(components.Adapter):
-    def add(self, num):
-        return self.original.num - num
-
-
 class MetaNumber:
     """
     Integer wrapper for Interface adaptation tests.
