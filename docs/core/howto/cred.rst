@@ -19,20 +19,17 @@ Goals
 Cred is a pluggable authentication system for servers.  It allows any
 number of network protocols to connect and authenticate to a system, and
 communicate to those aspects of the system which are meaningful to the specific
-protocol.  For example, Twisted's POP3 support passes a "username and password" set of credentials to get back a mailbox for the specified email
-account.  IMAP does the same, but retrieves a slightly different view of the
-same mailbox, enabling those features specific to IMAP which are not available
-in other mail protocols.
-
+protocol.  For example, Twisted's IMAP support passes a "username and password" set of credentials to get back a mailbox for the specified email
+account.
 
 
 
 Cred is designed to allow both the backend implementation of the business
 logic - called the *avatar* - and the authentication database - called
 the *credential checker* - to be decided during deployment. For example,
-the same POP3 server should be able to authenticate against the local UNIX
+the same IMAP server should be able to authenticate against the local UNIX
 password database or an LDAP server without having to know anything about how
-or where mail is stored.  
+or where mail is stored.
 
 
 

@@ -490,22 +490,13 @@ class MailService(service.MultiService):
         Initialize the mail service.
         """
         service.MultiService.__init__(self)
-        # Domains and portals for "client" protocols - POP3, IMAP4, etc
+        # Domains and portals for "client" protocols - IMAP4, etc
         self.domains = DomainWithDefaultDict({}, BounceDomain())
         self.portals: dict[bytes, Portal] = {}
 
         self.monitor = FileMonitoringService()
         self.monitor.setServiceParent(self)
         self.smtpPortal = Portal(self)
-
-    def getPOP3Factory(self):
-        """
-        Create a POP3 protocol factory.
-
-        @rtype: L{POP3Factory}
-        @return: A POP3 protocol factory.
-        """
-        return protocols.POP3Factory(self)
 
     def getSMTPFactory(self):
         """

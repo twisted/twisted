@@ -67,12 +67,10 @@ class Options(usage.Options, strcred.AuthOptionMixin):
     optFlags = [
         ["esmtp", "E", "Use RFC 1425/1869 SMTP extensions"],
         ["disable-anonymous", None, "Disallow non-authenticated SMTP connections"],
-        ["no-pop3", None, "Disable the default POP3 server."],
         ["no-smtp", None, "Disable the default SMTP server."],
     ]
 
     _protoDefaults = {
-        "pop3": 8110,
         "smtp": 8025,
     }
 
@@ -128,16 +126,6 @@ class Options(usage.Options, strcred.AuthOptionMixin):
         from twisted.internet import reactor
 
         self[service].append(endpoints.serverFromString(reactor, description))
-
-    def opt_pop3(self, description):
-        """
-        Add a POP3 port listener on the specified endpoint.
-
-        You can listen on multiple ports by specifying multiple --pop3 options.
-        """
-        self.addEndpoint("pop3", description)
-
-    opt_p = opt_pop3
 
     def opt_smtp(self, description):
         """
@@ -363,12 +351,6 @@ def makeService(config):
         helper = relaymanager.RelayStateHelper(manager, 1)
         helper.setServiceParent(config.service)
         config.service.domains.setDefaultDomain(default)
-
-    if config["pop3"]:
-        f = config.service.getPOP3Factory()
-        for endpoint in config["pop3"]:
-            svc = internet.StreamServerEndpointService(endpoint, f)
-            svc.setServiceParent(config.service)
 
     if config["smtp"]:
         f = smtpFactory()

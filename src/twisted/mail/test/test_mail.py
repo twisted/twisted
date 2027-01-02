@@ -6,7 +6,6 @@ Tests for large portions of L{twisted.mail}.
 """
 from __future__ import annotations
 
-import email.message
 import email.parser
 import errno
 import glob
@@ -19,21 +18,13 @@ import sys
 import tempfile
 import textwrap
 import time
-from hashlib import md5
 from typing import Any, NoReturn
 from unittest import skipIf
 
 from zope.interface import Interface, implementer
 from zope.interface.verify import verifyClass
 
-import twisted.cred.checkers
-import twisted.cred.credentials
-import twisted.cred.portal
-import twisted.mail.alias
-import twisted.mail.mail
 import twisted.mail.maildir
-import twisted.mail.protocols
-import twisted.mail.relay
 import twisted.mail.relaymanager
 from twisted import cred, mail
 from twisted.internet import address, defer, interfaces, protocol, reactor, task
@@ -49,8 +40,8 @@ from twisted.internet.testing import (
     MemoryReactorClock,
     StringTransport,
 )
-from twisted.mail import pop3, smtp
-from twisted.mail.maildir import MaildirMailbox
+from twisted.mail import smtp
+from twisted.mail.maildir import MaildirMailbox, _IMailbox
 from twisted.mail.relaymanager import _AttemptManager
 from twisted.names import dns
 from twisted.names.dns import Record_CNAME, Record_MX, RRHeader
@@ -326,10 +317,6 @@ class MailServiceTests(TestCase):
         self.service = mail.mail.MailService()
 
     def testFactories(self):
-        f = self.service.getPOP3Factory()
-        self.assertTrue(isinstance(f, protocol.ServerFactory))
-        self.assertTrue(f.buildProtocol(("127.0.0.1", 12345)), pop3.POP3)
-
         f = self.service.getSMTPFactory()
         self.assertTrue(isinstance(f, protocol.ServerFactory))
         self.assertTrue(f.buildProtocol(("127.0.0.1", 12345)), smtp.SMTP)
@@ -352,7 +339,7 @@ class MailServiceTests(TestCase):
 class StringListMailboxTests(TestCase):
     """
     Tests for L{StringListMailbox}, an in-memory only implementation of
-    L{pop3.IMailbox}.
+    L{maildir._IMailbox}.
     """
 
     def test_listOneMessage(self):
@@ -778,9 +765,9 @@ class MaildirDirdbmDomainTests(TestCase):
     def test_requestAvatar(self):
         """
         L{MaildirDirdbmDomain.requestAvatar} raises L{NotImplementedError}
-        unless it is supplied with an L{pop3.IMailbox} interface.
-        When called with an L{pop3.IMailbox}, it returns a 3-tuple
-        containing L{pop3.IMailbox}, an implementation of that interface
+        unless it is supplied with an L{maildir._IMailbox} interface.
+        When called with an L{maildir._IMailbox}, it returns a 3-tuple
+        containing L{maildir._IMailbox}, an implementation of that interface
         and a NOOP callable.
         """
 
@@ -792,10 +779,10 @@ class MaildirDirdbmDomainTests(TestCase):
             NotImplementedError, self.D.requestAvatar, "user", None, ISomething
         )
 
-        t = self.D.requestAvatar("user", None, pop3.IMailbox)
+        t = self.D.requestAvatar("user", None, _IMailbox)
         self.assertEqual(len(t), 3)
-        self.assertTrue(t[0] is pop3.IMailbox)
-        self.assertTrue(pop3.IMailbox.providedBy(t[1]))
+        self.assertTrue(t[0] is _IMailbox)
+        self.assertTrue(_IMailbox.providedBy(t[1]))
 
         t[2]()
 
@@ -960,73 +947,6 @@ class ServiceDomainTests(TestCase):
         self.assertTrue(self.D.validateFrom(helo, origin) is origin)
 
         self.assertRaises(smtp.SMTPBadSender, self.D.validateFrom, None, origin)
-
-
-@skipIf(platformType != "posix", "twisted.mail only works on posix")
-class VirtualPOP3Tests(TestCase):
-    def setUp(self) -> None:
-        self.tmpdir = self.mktemp()
-        self.S = mail.mail.MailService()
-        self.D = mail.maildir.MaildirDirdbmDomain(self.S, self.tmpdir)
-        self.D.addUser(b"user", b"password")
-        self.S.addDomain(b"test.domain", self.D)
-        self.S.addDomain(b"", self.D)
-        self.P = mail.protocols.VirtualPOP3()
-        self.P.service = self.S
-        self.P.magic = b"<unit test magic>"
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir)
-
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
-    def testAuthenticateAPOP(self):
-        resp = md5(self.P.magic + "password").hexdigest()
-        return self.P.authenticateUserAPOP("user", resp).addCallback(
-            self._cbAuthenticateAPOP
-        )
-
-    def _cbAuthenticateAPOP(self, result):
-        self.assertEqual(len(result), 3)
-        self.assertEqual(result[0], pop3.IMailbox)
-        self.assertTrue(pop3.IMailbox.providedBy(result[1]))
-        result[2]()
-
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
-    def testAuthenticateIncorrectUserAPOP(self):
-        resp = md5(self.P.magic + "password").hexdigest()
-        return self.assertFailure(
-            self.P.authenticateUserAPOP("resu", resp), cred.error.UnauthorizedLogin
-        )
-
-    @skipIf(sys.version_info >= (3,), "not ported to Python 3")
-    def testAuthenticateIncorrectResponseAPOP(self):
-        resp = md5("wrong digest").hexdigest()
-        return self.assertFailure(
-            self.P.authenticateUserAPOP("user", resp), cred.error.UnauthorizedLogin
-        )
-
-    def testAuthenticatePASS(self) -> Deferred[object]:
-        return self.P.authenticateUserPASS(b"user", b"password").addCallback(
-            self._cbAuthenticatePASS
-        )
-
-    def _cbAuthenticatePASS(self, result):
-        self.assertEqual(len(result), 3)
-        self.assertEqual(result[0], pop3.IMailbox)
-        self.assertTrue(pop3.IMailbox.providedBy(result[1]))
-        result[2]()
-
-    def testAuthenticateBadUserPASS(self) -> Any:
-        return self.assertFailure(
-            self.P.authenticateUserPASS(b"resu", b"password"),
-            cred.error.UnauthorizedLogin,
-        )
-
-    def testAuthenticateBadPasswordPASS(self) -> Any:
-        return self.assertFailure(
-            self.P.authenticateUserPASS(b"user", b"wrong password"),
-            cred.error.UnauthorizedLogin,
-        )
 
 
 class empty(smtp.User):
@@ -1767,7 +1687,7 @@ class LiveFireExerciseTests(TestCase):
         reactor.connectTCP("127.0.0.1", self.smtpServer.getHost().port, f)
 
         def finished(ign):
-            mbox = domain.requestAvatar("user", None, pop3.IMailbox)[1]
+            mbox = domain.requestAvatar("user", None, _IMailbox)[1]
             msg = mbox.getMessage(0).read()
             self.assertNotEqual(msg.find("This is the message"), -1)
 
@@ -1840,7 +1760,7 @@ class LiveFireExerciseTests(TestCase):
             delivery = manager.checkState()
 
             def delivered(ign):
-                mbox = domain.requestAvatar("user", None, pop3.IMailbox)[1]
+                mbox = domain.requestAvatar("user", None, _IMailbox)[1]
                 msg = mbox.getMessage(0).read()
                 self.assertNotEqual(msg.find("This is the message"), -1)
 

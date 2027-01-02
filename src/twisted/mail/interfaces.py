@@ -8,8 +8,6 @@ Interfaces for L{twisted.mail}.
 """
 from __future__ import annotations
 
-from typing import overload
-
 from zope.interface import Interface
 
 from twisted.cred.portal import IRealm
@@ -63,166 +61,6 @@ class IClientAuthentication(Interface):
     def challengeResponse(secret, challenge):
         """
         Generate a challenge response string.
-        """
-
-
-class IServerFactoryPOP3(Interface):
-    """
-    An interface for querying capabilities of a POP3 server.
-
-    Any cap_* method may raise L{NotImplementedError} if the particular
-    capability is not supported. If L{cap_EXPIRE()} does not raise
-    L{NotImplementedError}, L{perUserExpiration()} must be implemented,
-    otherwise they are optional. If L{cap_LOGIN_DELAY()} is implemented,
-    L{perUserLoginDelay()} must be implemented, otherwise they are optional.
-
-    @type challengers: L{dict} of L{bytes} -> L{IUsernameHashedPassword
-        <cred.credentials.IUsernameHashedPassword>}
-    @ivar challengers: A mapping of challenger names to
-        L{IUsernameHashedPassword <cred.credentials.IUsernameHashedPassword>}
-        provider.
-    """
-
-    def cap_IMPLEMENTATION():
-        """
-        Return a string describing the POP3 server implementation.
-
-        @rtype: L{bytes}
-        @return: Server implementation information.
-        """
-
-    def cap_EXPIRE():
-        """
-        Return the minimum number of days messages are retained.
-
-        @rtype: L{int} or L{None}
-        @return: The minimum number of days messages are retained or none, if
-            the server never deletes messages.
-        """
-
-    def perUserExpiration():
-        """
-        Indicate whether the message expiration policy differs per user.
-
-        @rtype: L{bool}
-        @return: C{True} when the message expiration policy differs per user,
-            C{False} otherwise.
-        """
-
-    def cap_LOGIN_DELAY():
-        """
-        Return the minimum number of seconds between client logins.
-
-        @rtype: L{int}
-        @return: The minimum number of seconds between client logins.
-        """
-
-    def perUserLoginDelay():
-        """
-        Indicate whether the login delay period differs per user.
-
-        @rtype: L{bool}
-        @return: C{True} when the login delay differs per user, C{False}
-            otherwise.
-        """
-
-
-class IMailboxPOP3(Interface):
-    """
-    An interface for mailbox access.
-
-    Message indices are 0-based.
-
-    @type loginDelay: L{int}
-    @ivar loginDelay: The number of seconds between allowed logins for the
-        user associated with this mailbox.
-
-    @type messageExpiration: L{int}
-    @ivar messageExpiration: The number of days messages in this mailbox will
-        remain on the server before being deleted.
-    """
-
-    @overload
-    def listMessages() -> list[int]:
-        ...
-
-    @overload
-    def listMessages(i: int) -> int:
-        ...
-
-    def listMessages(i: int | None = None) -> int | list[int]:
-        """
-        Retrieve the size of a message, or, if none is specified, the size of
-        each message in the mailbox.
-
-        @param i: The 0-based index of the message.
-
-        @rtype: L{int}, sequence of L{int}, or L{Deferred <defer.Deferred>}
-        @return: The number of octets in the specified message, or, if an
-            index is not specified, a sequence of the number of octets for
-            all messages in the mailbox or a deferred which fires with
-            one of those. Any value which corresponds to a deleted message
-            is set to 0.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-
-    def getMessage(index):
-        """
-        Retrieve a file containing the contents of a message.
-
-        @type index: L{int}
-        @param index: The 0-based index of a message.
-
-        @rtype: file-like object
-        @return: A file containing the message.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-
-    def getUidl(index):
-        """
-        Get a unique identifier for a message.
-
-        @type index: L{int}
-        @param index: The 0-based index of a message.
-
-        @rtype: L{bytes}
-        @return: A string of printable characters uniquely identifying the
-            message for all time.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-
-    def deleteMessage(index):
-        """
-        Mark a message for deletion.
-
-        This must not change the number of messages in this mailbox.  Further
-        requests for the size of the deleted message should return 0.  Further
-        requests for the message itself may raise an exception.
-
-        @type index: L{int}
-        @param index: The 0-based index of a message.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-
-    def undeleteMessages():
-        """
-        Undelete all messages marked for deletion.
-
-        Any message which can be undeleted should be returned to its original
-        position in the message sequence and retain its original UID.
-        """
-
-    def sync():
-        """
-        Discard the contents of any message marked for deletion.
         """
 
 
@@ -1053,9 +891,6 @@ __all__ = [
     "IDomain",
     "IAlias",
     "IAliasableDomain",
-    # POP3
-    "IMailboxPOP3",
-    "IServerFactoryPOP3",
     # Authentication
     "IClientAuthentication",
 ]
