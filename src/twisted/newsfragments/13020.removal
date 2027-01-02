@@ -1,1 +1,1 @@
-twisted.protocols.socks, twisted.internet.tap.socks, and twisted.plugins.twisted_socks were removed. Support for SOCKSv4 was removed since it was not maintained. You can try to use `txtorcon` for SOCKSv5 suppport.
+twisted.protocols.socks, twisted.internet.tap.socks, and twisted.plugins.twisted_socks, which provided SOCKSv4 support, have been removed as they were unmaintained. Note that `txtorcon` provides SOCKSv5 support.
