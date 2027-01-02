@@ -807,11 +807,21 @@ class IMAP4HelperTests(TestCase):
                 ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
                 ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
             ],
-            # This test case checks backtracking for % matches.
+            [
+                "foo/xyz*%abc/bar",
+                ["foo/xyz/bar", "foo/abc/bar", "foo/xyzab/cbar", "foo/xyza/bcbar"],
+                ["foo/xyzabc/bar", "foo/xyz/abc/bar", "foo/xyz/123/abc/bar"],
+            ],
+            # These test case checks backtracking for % matches.
             [
                 "*a%/b",
                 ["c/d/e/a/c/b/f/g/a"],
                 ["c/d/e/a/c/b/f/g/a/b"],
+            ],
+            [
+                "a%/b",
+                ["a/c/b/f/g/a/b"],
+                [],
             ],
         ]
 

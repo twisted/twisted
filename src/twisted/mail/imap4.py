@@ -4800,15 +4800,8 @@ class MailboxNameMatcher:
                         new_index = lowerbox.find(
                             self.parts[off - 1].matchvalue, name_index
                         )
-                        if new_index == -1:
-                            # This shouldn't happen.
-                            raise IMAP4Exception(
-                                "something weird happened backtracking"
-                            )
                         if new_index == name_index:
                             new_index = new_index + 1
-                        if new_index >= len(lowerbox):
-                            return None
 
                         name_index = new_index
                         need_retry = True
