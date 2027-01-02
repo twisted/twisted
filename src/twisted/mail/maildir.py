@@ -590,103 +590,7 @@ class _IMailbox(Interface):
 
 
 @implementer(_IMailbox)
-class _Mailbox:
-    """
-    A base class for mailboxes.
-    """
-
-    @overload
-    def listMessages(self) -> list[int]:
-        ...
-
-    @overload
-    def listMessages(self, i: int) -> int:
-        ...
-
-    def listMessages(self, i: int | None = None) -> int | list[int]:
-        """
-        Retrieve the size of a message, or, if none is specified, the size of
-        each message in the mailbox.
-
-        @type i: L{int} or L{None}
-        @param i: The 0-based index of the message.
-
-        @rtype: L{int}, sequence of L{int}, or L{Deferred <defer.Deferred>}
-        @return: The number of octets in the specified message, or, if an
-            index is not specified, a sequence of the number of octets for
-            all messages in the mailbox or a deferred which fires with
-            one of those. Any value which corresponds to a deleted message
-            is set to 0.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-        return []
-
-    def getMessage(self, i: int) -> IO[str]:
-        """
-        Retrieve a file containing the contents of a message.
-
-        @type i: L{int}
-        @param i: The 0-based index of a message.
-
-        @rtype: file-like object
-        @return: A file containing the message.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-        raise ValueError
-
-    def getUidl(self, i: int) -> bytes:
-        """
-        Get a unique identifier for a message.
-
-        @type i: L{int}
-        @param i: The 0-based index of a message.
-
-        @rtype: L{bytes}
-        @return: A string of printable characters uniquely identifying the
-            message for all time.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-        raise ValueError
-
-    def deleteMessage(self, i: int) -> None:
-        """
-        Mark a message for deletion.
-
-        This must not change the number of messages in this mailbox.  Further
-        requests for the size of the deleted message should return 0.  Further
-        requests for the message itself may raise an exception.
-
-        @type i: L{int}
-        @param i: The 0-based index of a message.
-
-        @raise ValueError or IndexError: When the index does not correspond to
-            a message in the mailbox.  The use of ValueError is preferred.
-        """
-        raise ValueError
-
-    def undeleteMessages(self) -> None:
-        """
-        Undelete all messages marked for deletion.
-
-        Any message which can be undeleted should be returned to its original
-        position in the message sequence and retain its original UID.
-        """
-        pass
-
-    def sync(self) -> None:
-        """
-        Discard the contents of any message marked for deletion.
-        """
-        pass
-
-
-class MaildirMailbox(_Mailbox):
+class MaildirMailbox:
     """
     A maildir-backed mailbox.
 
@@ -716,6 +620,11 @@ class MaildirMailbox(_Mailbox):
                 computing.append((file, os.path.join(path, name, file)))
         computing.sort()
         self.list: list[int | bytes] = [el[1] for el in computing]
+
+    def sync(self) -> None:
+        """
+        Nothing to discard for maildir.
+        """
 
     @overload
     def listMessages(self) -> list[int]:
