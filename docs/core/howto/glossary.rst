@@ -55,13 +55,8 @@ adaptee
 
 Avatar
 
-
-
-
-
-  
   (from :ref:`Twisted Cred <core-howto-glossary-cred>` ) business logic for specific user.
-  For example, in :ref:`PB <core-howto-glossary-pb>` these are perspectives, in POP3 these
+  For example, in :ref:`PB <core-howto-glossary-pb>` these are perspectives, in IMAP these
   are mailboxes, and so on.
 
 .. _core-howto-glossary-banana:

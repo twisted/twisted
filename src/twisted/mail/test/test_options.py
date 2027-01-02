@@ -63,49 +63,22 @@ class OptionsTests(TestCase):
         """
         self._endpointTest("smtp")
 
-    def test_endpointPOP3(self):
-        """
-        When I{--pop3} is given a TCP endpoint description as an argument, a
-        TCPServerEndpoint is added to the list of POP3 endpoints.
-        """
-        self._endpointTest("pop3")
-
     def test_protoDefaults(self):
         """
-        POP3 and SMTP each listen on a TCP4ServerEndpoint by default.
+        SMTP listen on a TCP4ServerEndpoint by default.
         """
         options = Options()
         options.parseOptions([])
 
-        self.assertEqual(len(options["pop3"]), 1)
-        self.assertIsInstance(options["pop3"][0], endpoints.TCP4ServerEndpoint)
-
         self.assertEqual(len(options["smtp"]), 1)
         self.assertIsInstance(options["smtp"][0], endpoints.TCP4ServerEndpoint)
 
-    def test_protoDisable(self):
-        """
-        The I{--no-pop3} and I{--no-smtp} options disable POP3 and SMTP
-        respectively.
-        """
-        options = Options()
-        options.parseOptions(["--no-pop3"])
-        self.assertEqual(options._getEndpoints(None, "pop3"), [])
-        self.assertNotEqual(options._getEndpoints(None, "smtp"), [])
-
-        options = Options()
-        options.parseOptions(["--no-smtp"])
-        self.assertNotEqual(options._getEndpoints(None, "pop3"), [])
-        self.assertEqual(options._getEndpoints(None, "smtp"), [])
-
     def test_allProtosDisabledError(self):
         """
-        If all protocols are disabled, L{UsageError} is raised.
+        If no protocols are enabled, L{UsageError} is raised.
         """
         options = Options()
-        self.assertRaises(
-            UsageError, options.parseOptions, (["--no-pop3", "--no-smtp"])
-        )
+        self.assertRaises(UsageError, options.parseOptions, (["--no-smtp"]))
 
     def test_esmtpWithoutHostname(self):
         """
@@ -163,15 +136,6 @@ class MakeServiceTests(TestCase):
         self.addCleanup(service.stopService)
         self.assertIsInstance(cleartext.listeningWith, factoryClass)
         self.assertIsInstance(secure.listeningWith, factoryClass)
-
-    def test_pop3(self):
-        """
-        If one or more endpoints is included in the configuration passed to
-        L{makeService} for the C{"pop3"} key, a service for starting a POP3
-        server is constructed for each of them and attached to the returned
-        service.
-        """
-        self._endpointServerTest("pop3", protocols.POP3Factory)
 
     def test_smtp(self):
         """

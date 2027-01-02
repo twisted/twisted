@@ -1,0 +1,1 @@
+twisted.mail.pop3, twisted.web.mail.VirtualPOP3, twisted.web.mail.POP3Factory, twisted.mail.interfaces.IServerFactoryPOP3, twisted.mail.interfaces.IMailboxPOP3, twisted.mail.maildir, twisted.mail.pb were removed since there were not maintained. There is no replacement code.

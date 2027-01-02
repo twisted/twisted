@@ -2,5 +2,5 @@
 # See LICENSE for details.
 
 """
-Twisted Mail: Servers and clients for POP3, ESMTP, and IMAP.
+Twisted Mail: Servers and clients for ESMTP and IMAP.
 """

@@ -24,7 +24,7 @@ from twisted.cred.error import UnauthorizedLogin
 from twisted.internet import defer, interfaces, reactor
 from twisted.internet.defer import Deferred, succeed
 from twisted.internet.interfaces import IProducer
-from twisted.mail import mail, pop3, smtp
+from twisted.mail import mail, smtp
 from twisted.mail.alias import AliasBase
 from twisted.mail.mail import MailService
 from twisted.persisted import dirdbm
@@ -136,7 +136,7 @@ class MaildirMessage(mail.FileMessage):
         @type kw: L{dict}
         @param kw: Keyword arguments for L{FileMessage.__init__}.
         """
-        header = b"Delivered-To: %s\n" % address
+        header = b"Delivered-To: " + address + b"\n"
         fp.write(header)
         self.size = len(header)
         mail.FileMessage.__init__(self, fp, *a, **kw)
@@ -161,7 +161,7 @@ class MaildirMessage(mail.FileMessage):
         @return: A deferred which returns the name of the file holding the
             message.
         """
-        self.finalName = self.finalName + ",S=%d" % self.size
+        self.finalName = self.finalName + f",S={self.size}".encode("ascii")
         return mail.FileMessage.eomReceived(self)
 
 
@@ -256,10 +256,13 @@ class AbstractMaildirDomain:
             name, domain = user.dest.local, user.dest.domain
         dir = self.userDirectory(name)
         fname = _generateMaildirName()
-        filename = os.path.join(dir, "tmp", fname)
-        fp = open(filename, "w")
+        filename = os.path.join(dir, b"tmp", fname)
+        fp = open(filename, "wb")
         return MaildirMessage(
-            f"{name}@{domain}", fp, filename, os.path.join(dir, "new", fname)
+            f"{name}@{domain}".encode("utf-8"),
+            fp,
+            filename,
+            os.path.join(dir, b"new", fname),
         )
 
     def willRelay(self, user, protocol):
@@ -490,7 +493,107 @@ class _MaildirMailboxAppendMessageTask:
                     return None
 
 
-class MaildirMailbox(pop3.Mailbox):
+class _IMailbox(Interface):
+    """
+    An interface for mailbox access.
+
+    Message indices are 0-based.
+
+    @type loginDelay: L{int}
+    @ivar loginDelay: The number of seconds between allowed logins for the
+        user associated with this mailbox.
+
+    @type messageExpiration: L{int}
+    @ivar messageExpiration: The number of days messages in this mailbox will
+        remain on the server before being deleted.
+    """
+
+    @overload
+    def listMessages() -> list[int]:
+        ...
+
+    @overload
+    def listMessages(i: int) -> int:
+        ...
+
+    def listMessages(i: int | None = None) -> int | list[int]:
+        """
+        Retrieve the size of a message, or, if none is specified, the size of
+        each message in the mailbox.
+
+        @param i: The 0-based index of the message.
+
+        @rtype: L{int}, sequence of L{int}, or L{Deferred <defer.Deferred>}
+        @return: The number of octets in the specified message, or, if an
+            index is not specified, a sequence of the number of octets for
+            all messages in the mailbox or a deferred which fires with
+            one of those. Any value which corresponds to a deleted message
+            is set to 0.
+
+        @raise ValueError or IndexError: When the index does not correspond to
+            a message in the mailbox.  The use of ValueError is preferred.
+        """
+
+    def getMessage(index):
+        """
+        Retrieve a file containing the contents of a message.
+
+        @type index: L{int}
+        @param index: The 0-based index of a message.
+
+        @rtype: file-like object
+        @return: A file containing the message.
+
+        @raise ValueError or IndexError: When the index does not correspond to
+            a message in the mailbox.  The use of ValueError is preferred.
+        """
+
+    def getUidl(index):
+        """
+        Get a unique identifier for a message.
+
+        @type index: L{int}
+        @param index: The 0-based index of a message.
+
+        @rtype: L{bytes}
+        @return: A string of printable characters uniquely identifying the
+            message for all time.
+
+        @raise ValueError or IndexError: When the index does not correspond to
+            a message in the mailbox.  The use of ValueError is preferred.
+        """
+
+    def deleteMessage(index):
+        """
+        Mark a message for deletion.
+
+        This must not change the number of messages in this mailbox.  Further
+        requests for the size of the deleted message should return 0.  Further
+        requests for the message itself may raise an exception.
+
+        @type index: L{int}
+        @param index: The 0-based index of a message.
+
+        @raise ValueError or IndexError: When the index does not correspond to
+            a message in the mailbox.  The use of ValueError is preferred.
+        """
+
+    def undeleteMessages():
+        """
+        Undelete all messages marked for deletion.
+
+        Any message which can be undeleted should be returned to its original
+        position in the message sequence and retain its original UID.
+        """
+
+    def sync():
+        """
+        Discard the contents of any message marked for deletion.
+        """
+
+
+@implementer(_IMailbox)
+class MaildirMailbox:
     """
     A maildir-backed mailbox.
 
@@ -520,6 +623,11 @@ class MaildirMailbox(pop3.Mailbox):
                 computing.append((file, os.path.join(path, name, file)))
         computing.sort()
         self.list: list[int | bytes] = [el[1] for el in computing]
+
+    def sync(self) -> None:
+        """
+        Nothing to discard for maildir.
+        """
 
     @overload
     def listMessages(self) -> list[int]:
@@ -603,7 +711,7 @@ class MaildirMailbox(pop3.Mailbox):
             the mailbox.
         """
         trashFile = os.path.join(
-            self.path, ".Trash", "cur", os.path.basename(self.list[i])
+            self.path, b".Trash", b"cur", os.path.basename(self.list[i])
         )
         os.rename(self.list[i], trashFile)
         self.deleted[self.list[i]] = trashFile
@@ -649,7 +757,7 @@ class MaildirMailbox(pop3.Mailbox):
         return result
 
 
-@implementer(pop3.IMailbox)
+@implementer(_IMailbox)
 class StringListMailbox:
     """
     An in-memory mailbox.
@@ -843,7 +951,7 @@ class MaildirDirdbmDomain(AbstractMaildirDomain):
         Get the mailbox for an authenticated user.
 
         The mailbox for the authenticated user will be returned only if the
-        given interfaces include L{IMailbox <pop3.IMailbox>}.  Requests for
+        given interfaces include L{_IMailbox}.  Requests for
         anonymous access will be met with a mailbox containing a message
         indicating that an internal error has occurred.
 
@@ -858,18 +966,18 @@ class MaildirDirdbmDomain(AbstractMaildirDomain):
         @param interfaces: A group of interfaces, one of which the avatar
             must support.
 
-        @rtype: 3-L{tuple} of (0) L{IMailbox <pop3.IMailbox>},
-            (1) L{IMailbox <pop3.IMailbox>} provider, (2) no-argument
+        @rtype: 3-L{tuple} of (0) L{_IMailbox},
+            (1) L{_IMailbox} provider, (2) no-argument
             callable
         @return: A tuple of the supported interface, a mailbox, and a
             logout function.
 
         @raise NotImplementedError: When the given interfaces do not include
-            L{IMailbox <pop3.IMailbox>}.
+            L{_IMailbox}.
         """
-        if pop3.IMailbox not in interfaces:
+        if _IMailbox not in interfaces:
             raise NotImplementedError("No interface")
-        mbox: pop3.IMailbox
+        mbox: _IMailbox
         if avatarId == checkers.ANONYMOUS:
             mbox = StringListMailbox([INTERNAL_ERROR])
         else:
@@ -878,7 +986,7 @@ class MaildirDirdbmDomain(AbstractMaildirDomain):
             ), "avatar ID must be bytes, already checked ANONYMOUS"
             mboxroot = os.path.join(self.root, avatarId)
             mbox = MaildirMailbox(mboxroot)
-        return (pop3.IMailbox, mbox, lambda: None)
+        return (_IMailbox, mbox, lambda: None)
 
 
 @implementer(checkers.ICredentialsChecker)
