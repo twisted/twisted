@@ -433,24 +433,6 @@ class UtilityProcessProtocol(protocol.ProcessProtocol):
         self._fireResultDeferreds(self.parseChunks(self.bytes))
 
 
-class GetArgumentVector(UtilityProcessProtocol):
-    """
-    Protocol which will read a serialized argv from a process and
-    expose it to interested parties.
-    """
-
-    programName = b"twisted.test.process_getargv"
-
-    def parseChunks(self, chunks):
-        """
-        Parse the output from the process to which this protocol was
-        connected, which is a single unterminated line of \\0-separated
-        strings giving the argv of that process.  Return this as a list of
-        str objects.
-        """
-        return b"".join(chunks).split(b"\0")
-
-
 class GetEnvironmentDictionary(UtilityProcessProtocol):
     """
     Protocol which will read a serialized environment dict from a process
