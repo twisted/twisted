@@ -77,21 +77,17 @@ class Options(usage.Options, strcred.AuthOptionMixin):
     compData = usage.Completions(optActions={"hostname": usage.CompleteHostnames()})
 
     longdesc = """
-    An SMTP / POP3 email server plugin for twistd.
+    An SMTP server plugin for twistd.
 
     Examples:
 
-    1. SMTP and POP server
+    1. SMTP
 
     twistd mail --maildirdbmdomain=example.com=/tmp/example.com
     --user=joe=password
 
     Starts an SMTP server that only accepts emails to joe@example.com and saves
     them to /tmp/example.com.
-
-    Also starts a POP mail server which will allow a client to log in using
-    username: joe@example.com and password: password and collect any email that
-    has been saved in /tmp/example.com.
 
     2. SMTP relay
 
@@ -150,7 +146,7 @@ class Options(usage.Options, strcred.AuthOptionMixin):
 
     def opt_maildirdbmdomain(self, domain):
         """
-        Generate an SMTP/POP3 virtual domain.
+        Generate an SMTP virtual domain.
 
         This option requires an argument of the form 'NAME=PATH' where NAME is
         the DNS domain name for which email will be accepted and where PATH is

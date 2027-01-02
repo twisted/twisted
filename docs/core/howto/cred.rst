@@ -32,8 +32,6 @@ password database or an LDAP server without having to know anything about how
 or where mail is stored.
 
 
-
-
 To sketch out how this works - a "Realm" corresponds to an application
 domain and is in charge of avatars, which are network-accessible business logic
 objects.  To connect this to an authentication database, a top-level object
@@ -41,14 +39,14 @@ called a :py:class:`Portal <twisted.cred.portal.Portal>` stores a
 realm, and a number of credential checkers.  Something that wishes to log in,
 such as a :py:class:`Protocol <twisted.internet.protocol.Protocol>` ,
 stores a reference to the portal. Login consists of passing credentials and a
-request interface (e.g. POP3's :py:class:`IMailboxPOP3 <twisted.mail.interfaces.IMailboxPOP3>` ) to the portal. The portal passes
+request interface (e.g. web's :py:class:`IResource <twisted.web.resource.IResource>` ) to the portal. The portal passes
 the credentials to the appropriate credential checker, which returns an avatar
 ID. The ID is passed to the realm, which returns the appropriate avatar.  For a
-Portal that has a realm that creates mailbox objects and a credential checker
+Portal that has a realm that creates web resource objects and a credential checker
 that checks /etc/passwd, login consists of passing in a username/password and
-the IMailboxPOP3 interface to the portal. The portal passes this to the /etc/passwd
-credential checker, gets back a avatar ID corresponding to an email account,
-passes that to the realm and gets back a mailbox object for that email
+the IResource interface to the portal. The portal passes this to the /etc/passwd
+credential checker, gets back a avatar ID corresponding to an user account,
+passes that to the realm and gets back a resource object for that user
 account.
 
 
@@ -107,19 +105,17 @@ This has only 2 methods -
   
   
   
-  - interface the avatar implements (which was one of the interfaces passed in the ``*interfaces`` 
+  - interface the avatar implements (which was one of the interfaces passed in the ``*interfaces``
     tuple)
   - an object that implements that interface (an avatar)
   - logout, a 0-argument callable which disconnects the connection that was
     established by this call to login
-  
-  
-  
-  The logout method has to be called when the avatar is logged out. For POP3 this means
-  when the protocol is disconnected or logged out, etc..
-  
-- :py:meth:`registerChecker <twisted.cred.portal.Portal.registerChecker>` ``(checker, *credentialInterfaces)`` 
-  
+
+  The logout method has to be called when the avatar is logged out. For a stateful protocol this means
+  when the protocol is disconnected and any session state is removed.
+
+- :py:meth:`registerChecker <twisted.cred.portal.Portal.registerChecker>` ``(checker, *credentialInterfaces)``
+
   which adds a CredentialChecker to the portal. The optional list of interfaces are interfaces of credentials
   that the checker is able to check.
   
@@ -233,34 +229,21 @@ A realm is an interface which connects your universe of "business objects" to th
 Since requestAvatar should be called from a Deferred callback, it may
 return a Deferred or a synchronous result.
 
-    
-
-
 
 The Avatar
 ~~~~~~~~~~
 
-
-
-An avatar is a business logic object for a specific user. For POP3, it's
-a mailbox, for a first-person-shooter it's the object that interacts with
-the game, the actor as it were. Avatars are specific to an application,
-and each avatar represents a single "user" .
-
-    
-
+An avatar is a business logic object for a specific user.
+For SFTP, it can be the home folder, for a first-person-shooter it's the object that interacts with
+the game, the actor as it were.
+Avatars are specific to an application, and each avatar represents a single "user" .
 
 
 The Mind
 ~~~~~~~~
 
-
-
 As mentioned before, the mind is usually ``None`` , so you can skip this
 bit if you want.
-
-
-
 
 Masters of Perspective Broker already know this object as the ill-named "client object" .  There is no "mind" class, or even interface, but it
 is an object which serves an important role - any notifications which are to be
@@ -303,20 +286,13 @@ interface.
 and it's not used in simple usages of cred, so feel free to pass None
 until you find yourself requiring something like this.)
 
-    
-
-
 
 Responsibilities
 ----------------
 
 
-    
-
 Server protocol implementation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-
 
 The protocol implementor should define the interface the avatar should implement,
 and design the protocol to have a portal attached. When a user logs in using the
@@ -324,23 +300,31 @@ protocol, a credential object is created, passed to the portal, and an avatar
 with the appropriate interface is requested. When the user logs out or the protocol
 is disconnected, the avatar should be logged out.
 
+The protocol designer should not hardcode how users are authenticated or the realm implemented.
+For example, a server IRC protocol implementation would require a portal whose realm returns avatars implementing IIRCUser and whose credential checker accepts
+username/password credentials, but that is all.
+Here's a sketch of how the code might look.
+Note that username and password are the retrieved based on protocol commands::
 
+    def irc_NICK(self, prefix, params):
+        """
+        Receive nickname and ask for password.
+        """
+        self.nickname = params[0]
+        self.privmsg(NICKSERV, self.nickname, "Password?")
 
+    async def irc_NICKSERV_PRIVMSG(self, prefix, params):
+        """
+        Password received. We can trigger the login.
+        """
+        target = params[0]
+        password = params[-1]
 
-The protocol designer should not hardcode how users are authenticated or the
-realm implemented. For example, a POP3 protocol implementation would require a portal whose
-realm returns avatars implementing IMailbox and whose credential checker accepts
-username/password credentials, but that is all. Here's a sketch of how the code
-might look - note that USER and PASS are the protocol commands used to login, and
-the DELE command can only be used after you are logged in:
-
-
-
-
-
-:download:`pop3_server.py <listings/cred/pop3_server.py>`
-
-.. literalinclude:: listings/cred/pop3_server.py
+        iface, avatar, logout = await self.factory.portal.login(
+            credentials.UsernamePassword(nickname, password), self, IIRCUser
+        )
+        self.authenticated = True
+        self.sendMessage("Welcome to the server!")
 
 
 
@@ -396,23 +380,19 @@ Deployment
 
 
 Deployment involves tying together a protocol, an appropriate realm and a credential
-checker. For example, a POP3 server can be constructed by attaching to it a portal
+checker. For example, a SSH server can be constructed by attaching to it a portal
 that wraps the MySQL-based realm and an /etc/passwd credential checker, or perhaps
 the LDAP credential checker if that is more useful. The following example shows
 how the SimpleRealm in the previous example is deployed using an in-memory credential checker:
 
 
-
-
-
 .. code-block:: python
 
-    
     from twisted.spread import pb
     from twisted.internet import reactor
     from twisted.cred.portal import Portal
     from twisted.cred.checkers import InMemoryUsernamePasswordDatabaseDontUse
-    
+
     portal = Portal(SimpleRealm())
     checker = InMemoryUsernamePasswordDatabaseDontUse()
     checker.addUser("guest", "password")
@@ -421,14 +401,9 @@ how the SimpleRealm in the previous example is deployed using an in-memory crede
     reactor.run()
 
 
-
-   
-
 Cred plugins
 ------------
 
-
-   
 
 Authentication with cred plugins
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
