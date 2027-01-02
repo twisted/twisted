@@ -428,10 +428,6 @@ class RunStateTests(unittest.TestCase):
         L{UnhandledException}.
         """
 
-        def ignoreUnhandled(failure):
-            failure.trap(UnhandledException)
-            return None
-
         self._doDieNext = True
 
     def test_pauseResume(self):

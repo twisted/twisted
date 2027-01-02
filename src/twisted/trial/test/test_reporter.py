@@ -860,13 +860,6 @@ class TreeReporterTests(unittest.SynchronousTestCase):
         self.result._colorizer = MockColorizer(self.stream)
         self.log = self.result._colorizer.log
 
-    def makeError(self):
-        try:
-            1 / 0
-        except ZeroDivisionError:
-            f = Failure()
-        return f
-
     def test_summaryColoredSuccess(self):
         """
         The summary in case of success should have a good count of successes

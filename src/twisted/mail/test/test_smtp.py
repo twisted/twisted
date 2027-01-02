@@ -47,10 +47,6 @@ if not interfaces.IReactorSSL.providedBy(reactor):
     sslSkip = "Reactor doesn't support SSL"
 
 
-def spameater(*spam, **eggs):
-    return None
-
-
 @implementer(smtp.IMessage)
 class BrokenMessage:
     """
