@@ -136,7 +136,9 @@ class StartedWorkerPool:
         )
         for n, (succeeded, failure) in enumerate(results):
             if not succeeded:
-                self._logger.failure(f"joining disttrial worker #{n} failed", failure)
+                self._logger.failure(
+                    "joining disttrial worker #{n} failed", failure, n=n
+                )
 
         del self.workers[:]
         del self.ampWorkers[:]

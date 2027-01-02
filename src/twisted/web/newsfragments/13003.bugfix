@@ -1,0 +1,1 @@
+twisted.web.twcgi.CGIScript now relays HTTP headers with underscores in them as environment variables with dashes in them, the same as twisted.web.wsgi.
