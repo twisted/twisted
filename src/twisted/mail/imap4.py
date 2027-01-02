@@ -27,6 +27,7 @@ import tempfile
 import time
 import uuid
 from base64 import decodebytes, encodebytes
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from io import BytesIO
 from itertools import chain
@@ -4594,6 +4595,14 @@ def Not(query):
     return f"(NOT {query})"
 
 
+@dataclass
+class MatchNode:
+    """Class for holding an IMAP name match pattern node."""
+
+    nodetype: int
+    matchvalue: str = ""
+
+
 class MailboxNameMatcher:
     """
     An IMAP name match expression. Construct a matcher object with a valid
@@ -4632,42 +4641,44 @@ class MailboxNameMatcher:
             return
 
         parts = re.split(r"([*%])", wildcard.lower())
-        result = []
+        result: list[MatchNode] = []
         for p in parts:
             if p == "*":
                 # Was the last entry a wildcard? No two in a row.
-                if len(result) > 0 and result[-1]["type"] == self.WILDCARD:
+                if len(result) > 0 and result[-1].nodetype == self.WILDCARD:
                     continue
                 # Was the previous entry a mostly-wildcard? Mostly
                 # wild then wild means previous one is wild and we
                 # skip this.
-                if len(result) > 0 and result[-1]["type"] == self.MOSTLY_WILDCARD:
-                    result[-1]["type"] = self.WILDCARD
+                if len(result) > 0 and result[-1].nodetype == self.MOSTLY_WILDCARD:
+                    result[-1].nodetype = self.WILDCARD
                     continue
-                result.append({"type": self.WILDCARD})
+                result.append(MatchNode(nodetype=self.WILDCARD))
             elif p == "%":
                 # Was the last entry a wildcard or a mostly-wildcard? No two in a row.
                 if len(result) > 0 and (
-                    result[-1]["type"] == self.WILDCARD
-                    or result[-1]["type"] == self.MOSTLY_WILDCARD
+                    result[-1].nodetype == self.WILDCARD
+                    or result[-1].nodetype == self.MOSTLY_WILDCARD
                 ):
                     continue
                 if delim is None:
-                    result.append({"type": self.WILDCARD})
+                    result.append(MatchNode(nodetype=self.WILDCARD))
                 else:
-                    result.append({"type": self.MOSTLY_WILDCARD, "value": delim})
+                    result.append(
+                        MatchNode(nodetype=self.MOSTLY_WILDCARD, matchvalue=delim)
+                    )
             else:
                 if p is not None and p != "":
-                    result.append({"type": self.CONSTANT, "value": p})
+                    result.append(MatchNode(nodetype=self.CONSTANT, matchvalue=p))
         self.parts = result
 
-        if self.CONSTANT == result[0]["type"]:
+        if self.CONSTANT == result[0].nodetype:
             self.rooted = True
 
         # Remove any trailing wildcards, they'll shrink to nothing.
         while result and (
-            result[-1]["type"] == self.WILDCARD
-            or result[-1]["type"] == self.MOSTLY_WILDCARD
+            result[-1].nodetype == self.WILDCARD
+            or result[-1].nodetype == self.MOSTLY_WILDCARD
         ):
             result.pop()
 
@@ -4677,7 +4688,7 @@ class MailboxNameMatcher:
         if len(result) > 0:
             self.empty = False
 
-    def match(self, mailbox: str, timeout: timedelta | None = None) -> list[str]:
+    def match(self, mailbox: str, timeout: timedelta | None = None) -> list[str] | None:
         """
         Match the mailbox name against the match expression object.
 
@@ -4709,19 +4720,19 @@ class MailboxNameMatcher:
         # Are we starting with a rooted match? Check prefixes then, that
         # makes fast failing faster.
         if self.rooted:
-            if not lowerbox.startswith(self.parts[0]["value"]):
+            if not lowerbox.startswith(self.parts[0].matchvalue):
                 return None
             # If it's a single part, constant string matcher then
             # we can exit early, we've matched the prefix and are done.
             if not self.multipart:
                 return [
-                    mailbox[0 : len(self.parts[0]["value"])],
-                    mailbox[0 : len(self.parts[0]["value"])],
+                    mailbox[0 : len(self.parts[0].matchvalue)],
+                    mailbox[0 : len(self.parts[0].matchvalue)],
                 ]
 
             # We're not a single part, so update the starting search index
             # to be one past the end of the initial constant string.
-            name_index = len(self.parts[0]["value"])
+            name_index = len(self.parts[0].matchvalue)
 
         need_retry = True
         while need_retry:
@@ -4732,17 +4743,17 @@ class MailboxNameMatcher:
 
             for off in range(base_part_offset, len(self.parts)):
                 # Match anything? Then we're good, skip to the next.
-                if self.parts[off]["type"] == self.WILDCARD:
+                if self.parts[off].nodetype == self.WILDCARD:
                     name_parts_offsets[off] = name_index
                     continue
 
                 # No-delimiter wildcard? We're... probably good. Try that.
-                if self.parts[off]["type"] == self.MOSTLY_WILDCARD:
+                if self.parts[off].nodetype == self.MOSTLY_WILDCARD:
                     name_parts_offsets[off] = name_index
                     continue
 
-                if self.parts[off]["type"] == self.CONSTANT:
-                    next_off = lowerbox.find(self.parts[off]["value"], name_index)
+                if self.parts[off].nodetype == self.CONSTANT:
+                    next_off = lowerbox.find(self.parts[off].matchvalue, name_index)
                     # Didn't find what we're looking for? Bail.
                     if next_off == -1:
                         return None
@@ -4750,21 +4761,21 @@ class MailboxNameMatcher:
                     # Was the previous part a wildcard? We don't have
                     # to worry about delimiters for that and we can
                     # just move on.
-                    if self.parts[off - 1]["type"] == self.WILDCARD:
+                    if self.parts[off - 1].nodetype == self.WILDCARD:
                         name_parts_offsets[off] = next_off
-                        name_index = next_off + len(self.parts[off]["value"])
+                        name_index = next_off + len(self.parts[off].matchvalue)
                         continue
 
                     # It was a mostly wildcard, which means we need to
                     # make sure there's no delimiter in the bits we skipped.
-                    if self.parts[off - 1]["type"] == self.MOSTLY_WILDCARD:
+                    if self.parts[off - 1].nodetype == self.MOSTLY_WILDCARD:
                         # Delimiter's not in there, which is good.
                         if (
-                            not self.parts[off - 1]["value"]
+                            not self.parts[off - 1].matchvalue
                             in mailbox[name_index:next_off]
                         ):
                             name_parts_offsets[off] = next_off
-                            name_index = next_off + len(self.parts[off]["value"])
+                            name_index = next_off + len(self.parts[off].matchvalue)
                             continue
 
                         # Here's the messy bit! We matched, but there
@@ -4777,7 +4788,7 @@ class MailboxNameMatcher:
 
                         new_off = -1
                         for i in reversed(range(0, off)):
-                            if self.parts[i]["type"] == self.WILDCARD:
+                            if self.parts[i].nodetype == self.WILDCARD:
                                 new_off = i
                                 break
                         # We didn't find any wildcard, so we can't backtrack to anything and just fail.
@@ -4787,7 +4798,7 @@ class MailboxNameMatcher:
                         # Found one! Set variables and try the whole loop again.
                         base_part_offset = new_off
                         new_index = lowerbox.find(
-                            self.parts[off - 1]["value"], name_index
+                            self.parts[off - 1].matchvalue, name_index
                         )
                         if new_index == -1:
                             # This shouldn't happen.
@@ -4812,9 +4823,9 @@ class MailboxNameMatcher:
         # trim trailing wildcards off the match list in the
         # constructor this is always going to apply, but we may change
         # our minds in the future.
-        if self.parts[-1]["type"] == self.CONSTANT:
+        if self.parts[-1].nodetype == self.CONSTANT:
             retval[0] = mailbox[
-                0 : name_parts_offsets[-1] + len(self.parts[-1]["value"])
+                0 : name_parts_offsets[-1] + len(self.parts[-1].matchvalue)
             ]
 
         return retval
