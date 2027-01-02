@@ -5522,14 +5522,6 @@ class IMAP4ClientCopyTests(PreauthIMAP4ClientMixin, SynchronousTestCase):
         self.assertIsInstance(self.failureResultOf(d).value, imap4.IMAP4Exception)
 
 
-class FakeyServer(imap4.IMAP4Server):
-    state = "select"
-    timeout = None
-
-    def sendServerGreeting(self):
-        pass
-
-
 @implementer(imap4.IMessage)
 class FakeyMessage(util.FancyStrMixin):
     showAttributes = ("headers", "flags", "date", "_body", "uid")
