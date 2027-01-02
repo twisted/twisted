@@ -8,6 +8,7 @@ Tests for L{twisted.conch.ssh}.
 
 import struct
 from itertools import chain
+from unittest import skipIf
 
 from twisted.conch.test.keydata import (
     privateDSA_openssh,
@@ -15,7 +16,7 @@ from twisted.conch.test.keydata import (
     publicRSA_openssh,
 )
 from twisted.conch.test.loopback import LoopbackRelay
-from twisted.cred import portal
+from twisted.cred import credentials, portal, strcred
 from twisted.cred.error import UnauthorizedLogin
 from twisted.internet import defer, protocol, reactor
 from twisted.internet.error import ProcessTerminated
@@ -24,6 +25,7 @@ from twisted.python.reflect import requireModule
 from twisted.trial import unittest
 
 cryptography = requireModule("cryptography")
+pwd = requireModule("pwd")
 
 if cryptography:
     from twisted.conch import avatar, error
@@ -1005,22 +1007,22 @@ class MPTests(unittest.TestCase):
         self.assertRaises(struct.error, self.getMP, b"\x02\x00")
 
 
-class GMPYInstallDeprecationTests(unittest.TestCase):
+@skipIf(not pwd, "Required module not available: pwd")
+class SSHCheckerTests(unittest.TestCase):
     """
-    Tests for the deprecation of former GMPY accidental public API.
+    Tests for the C{--auth=sshkey:...} checker.  The majority of the
+    tests for the ssh public key database checker are in
+    L{twisted.conch.test.test_checkers.SSHPublicKeyCheckerTestCase}.
     """
 
     if not cryptography:
-        skip = "cannot run without cryptography"
+        skip = "can't run without cryptography"
 
-    def test_deprecated(self):
+    def test_isChecker(self):
         """
-        L{twisted.conch.ssh.common.install} is deprecated.
+        Verifies that strcred.makeChecker('sshkey') returns an object
+        that implements the L{ICredentialsChecker} interface.
         """
-        common.install()
-        warnings = self.flushWarnings([self.test_deprecated])
-        self.assertEqual(len(warnings), 1)
-        self.assertEqual(
-            warnings[0]["message"],
-            "twisted.conch.ssh.common.install was deprecated in Twisted 16.5.0",
-        )
+        sshChecker = strcred.makeChecker("sshkey")
+        self.assertTrue(checkers.ICredentialsChecker.providedBy(sshChecker))
+        self.assertIn(credentials.ISSHPrivateKey, sshChecker.credentialInterfaces)
